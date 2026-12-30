@@ -14,6 +14,7 @@ from prometheus_client import start_http_server
 
 from litfass.config import Settings, get_settings
 from litfass.db import connect, migrate_with_retry
+from litfass.duplicates import regroup
 from litfass.embeddings import document_text
 from litfass.ingest import (
     Item,
@@ -109,6 +110,7 @@ async def _import(settings: Settings, args: argparse.Namespace) -> None:
             await finish_run(conn, run_id, "failed", 0, f"{type(exc).__name__}: {exc}")
             raise
         await finish_run(conn, run_id, "success", len(items))
+        await regroup(conn, settings.tz)
     print(f"{len(items)} items, {inserted} new, {len(items) - inserted} updated")
 
 

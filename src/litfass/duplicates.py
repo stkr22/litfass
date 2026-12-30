@@ -5,7 +5,11 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Any
 from zoneinfo import ZoneInfo
+
+from psycopg import AsyncConnection
+from psycopg.rows import dict_row
 
 from litfass.crawl.normalize import norm_text  # standard library only, so the server image can import it
 
@@ -186,3 +190,32 @@ def group_events(listings: Iterable[Listing], tz: ZoneInfo) -> dict[int, int]:
         main = _shown(group).id
         copies |= {x.id: main for x in group if x.id != main}
     return copies
+
+
+async def regroup(conn: AsyncConnection[Any], tz: ZoneInfo) -> int:
+    """Apply the rules to all events and store the result in ``events.main_id``. Returns how many rows changed."""
+    async with conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(
+            """
+            SELECT l.id, l.source_id, s.type = 'aggregator' AS aggregator, l.title, l.kind, l.starts_at, l.ends_at,
+                   v.name AS venue, l.tickets_url IS NOT NULL AS has_tickets, l.url IS NOT NULL AS has_url,
+                   l.is_stale, l.main_id
+            FROM event_lifecycle l
+            JOIN sources s ON s.id = l.source_id
+            LEFT JOIN venues v ON v.id = l.venue_id
+            """
+        )
+        stored = {}
+        listings = []
+        for row in await cur.fetchall():
+            stored[row["id"]] = row.pop("main_id")
+            listings.append(Listing(**row))
+        copies = group_events(listings, tz)
+        changed = [i for i, main in stored.items() if copies.get(i) != main]
+        if changed:
+            await cur.execute(
+                "UPDATE events e SET main_id = n.main_id "
+                "FROM unnest(%s::bigint[], %s::bigint[]) AS n (id, main_id) WHERE e.id = n.id",
+                (changed, [copies.get(i) for i in changed]),
+            )
+    return len(changed)

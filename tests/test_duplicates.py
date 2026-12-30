@@ -1,6 +1,9 @@
 """Rows an upstream lists twice collapse in every listing; an empty dated search explains itself."""
 
+import argparse
+import json
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -8,8 +11,10 @@ import pytest
 from psycopg import AsyncConnection
 from psycopg.rows import DictRow
 
-from litfass import queries
+from litfass import cli, queries
+from litfass.config import Settings
 from litfass.db import Pool
+from litfass.duplicates import regroup
 from litfass.ingest import Item, upsert_event, upsert_source
 from litfass.queries import Filters, parse_when
 
@@ -166,3 +171,40 @@ async def test_cleanup_removes_linkless_twins_and_spares_tracked_ones(
     assert await remove_linkless_twins(conn, apply=True) == (1, 0)
     left = {r["id"] for r in await (await conn.execute("SELECT id FROM events")).fetchall()}
     assert twins["nolink"] not in left and lonely in left and twins["link"] in left
+
+
+async def main_ids(conn: AsyncConnection[DictRow]) -> dict[int, int]:
+    rows = await (await conn.execute("SELECT id, main_id FROM event_lifecycle WHERE main_id IS NOT NULL")).fetchall()
+    return {r["id"]: r["main_id"] for r in rows}
+
+
+async def test_regroup_stores_and_clears(conn: AsyncConnection[DictRow], twins: dict[str, int]) -> None:
+    await conn.execute("UPDATE events SET main_id = NULL")
+    assert await regroup(conn, TZ) == 2
+    assert await main_ids(conn) == {twins["nolink"]: twins["tickets"], twins["link"]: twins["tickets"]}
+    assert await regroup(conn, TZ) == 0  # nothing to do the second time
+    await conn.execute("UPDATE events SET title = 'Moved' WHERE id = %s", (twins["link"],))
+    assert await regroup(conn, TZ) == 1
+    assert await main_ids(conn) == {twins["nolink"]: twins["tickets"]}
+
+
+async def test_deleting_the_row_shown_frees_its_copies(conn: AsyncConnection[DictRow], twins: dict[str, int]) -> None:
+    await regroup(conn, TZ)
+    assert await main_ids(conn)
+    await conn.execute("DELETE FROM events WHERE id = %s", (twins["tickets"],))
+    assert await main_ids(conn) == {}
+
+
+async def test_an_import_groups_duplicates(
+    conn: AsyncConnection[DictRow], schema: str, tmp_path: Path, twins: dict[str, int]
+) -> None:
+    file = tmp_path / "items.jsonl"
+    start = days(4).isoformat()
+    rows = [{"title": "Trivia", "dedupe_key": k, "kind": "event", "starts_at": start} for k in ("a", "b")]
+    file.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    args = argparse.Namespace(
+        file=str(file), no_embed=True, source_name="F", source_type="feed", source_url="https://f.example", city=None
+    )
+    await cli._import(Settings(database_url=schema), args)
+    cur = await conn.execute("SELECT count(*) AS n FROM events WHERE title = 'Trivia' AND main_id IS NOT NULL")
+    assert await cur.fetchone() == {"n": 1}
