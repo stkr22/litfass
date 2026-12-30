@@ -229,6 +229,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Events */
+        get: operations["list_events_api_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Event */
+        get: operations["get_event_api_events__event_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -308,6 +342,183 @@ export interface components {
             hosts: string[];
             /** Primary Url */
             primary_url: string;
+        };
+        /**
+         * EventDetail
+         * @description Everything stored about one row, without the embedding vector itself.
+         */
+        EventDetail: {
+            /** Id */
+            id: number;
+            /** Main Id */
+            main_id: number | null;
+            /** Title */
+            title: string;
+            /** Kind */
+            kind: string;
+            /** Source */
+            source: string;
+            /** Source Type */
+            source_type: string;
+            /** Venue */
+            venue: string | null;
+            /** City */
+            city: string | null;
+            /** Precision */
+            precision: string | null;
+            /** Starts At */
+            starts_at: string | null;
+            /** Ends At */
+            ends_at: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Lifecycle */
+            lifecycle: string;
+            /** Is Stale */
+            is_stale: boolean;
+            /** Status */
+            status: string | null;
+            /** Url */
+            url: string | null;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /**
+             * Last Seen
+             * Format: date-time
+             */
+            last_seen: string;
+            /** Summary */
+            summary: string | null;
+            /** Raw Text */
+            raw_text: string | null;
+            /** Tickets Url */
+            tickets_url: string | null;
+            /** Registration Opens At */
+            registration_opens_at: string | null;
+            /** Registration Closes At */
+            registration_closes_at: string | null;
+            /** Registration State */
+            registration_state: string | null;
+            /** Dedupe Key */
+            dedupe_key: string;
+            /** Embedding Model */
+            embedding_model: string | null;
+            /** At Default Venue */
+            at_default_venue: boolean;
+            venue_detail: components["schemas"]["VenueView"] | null;
+            /** Group */
+            group: components["schemas"]["EventSummary"][];
+        };
+        /**
+         * EventPage
+         * @description One page of events and how many there are in all.
+         */
+        EventPage: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["EventRow"][];
+        };
+        /**
+         * EventRow
+         * @description A listed row with the copies it stands for.
+         */
+        EventRow: {
+            /** Id */
+            id: number;
+            /** Main Id */
+            main_id: number | null;
+            /** Title */
+            title: string;
+            /** Kind */
+            kind: string;
+            /** Source */
+            source: string;
+            /** Source Type */
+            source_type: string;
+            /** Venue */
+            venue: string | null;
+            /** City */
+            city: string | null;
+            /** Precision */
+            precision: string | null;
+            /** Starts At */
+            starts_at: string | null;
+            /** Ends At */
+            ends_at: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Lifecycle */
+            lifecycle: string;
+            /** Is Stale */
+            is_stale: boolean;
+            /** Status */
+            status: string | null;
+            /** Url */
+            url: string | null;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /**
+             * Last Seen
+             * Format: date-time
+             */
+            last_seen: string;
+            /** Copies */
+            copies: components["schemas"]["EventSummary"][];
+        };
+        /**
+         * EventSummary
+         * @description One stored row.
+         */
+        EventSummary: {
+            /** Id */
+            id: number;
+            /** Main Id */
+            main_id: number | null;
+            /** Title */
+            title: string;
+            /** Kind */
+            kind: string;
+            /** Source */
+            source: string;
+            /** Source Type */
+            source_type: string;
+            /** Venue */
+            venue: string | null;
+            /** City */
+            city: string | null;
+            /** Precision */
+            precision: string | null;
+            /** Starts At */
+            starts_at: string | null;
+            /** Ends At */
+            ends_at: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Lifecycle */
+            lifecycle: string;
+            /** Is Stale */
+            is_stale: boolean;
+            /** Status */
+            status: string | null;
+            /** Url */
+            url: string | null;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /**
+             * Last Seen
+             * Format: date-time
+             */
+            last_seen: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -624,6 +835,30 @@ export interface components {
             lat?: number | null;
             /** Lon */
             lon?: number | null;
+        };
+        /**
+         * VenueView
+         * @description The stored venue of an event.
+         */
+        VenueView: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** City */
+            city: string | null;
+            /** Address */
+            address: string | null;
+            /** Lat */
+            lat: number | null;
+            /** Lon */
+            lon: number | null;
+            /** Precision */
+            precision: string | null;
+            /** Town */
+            town: string | null;
+            /** Lookup At */
+            lookup_at: string | null;
         };
     };
     responses: never;
@@ -1085,6 +1320,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryEntry"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_events_api_events_get: {
+        parameters: {
+            query?: {
+                view?: "events" | "rows";
+                q?: string;
+                source?: string;
+                kind?: string;
+                state?: ("upcoming" | "ongoing" | "ended" | "undated" | "published" | "stale") | null;
+                duplicates?: boolean;
+                unlocated?: boolean;
+                sort?: "found" | "date";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_event_api_events__event_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDetail"];
                 };
             };
             /** @description Validation Error */

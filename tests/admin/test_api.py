@@ -2,7 +2,6 @@
 
 import base64
 import json
-from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -28,15 +27,6 @@ CLUB: dict[str, Any] = {
 async def _clean(conn: AsyncConnection[DictRow]) -> None:
     await conn.execute("TRUNCATE source_config_history")
     await conn.execute("UPDATE crawler_defaults SET config = '{}'")
-
-
-@pytest.fixture
-async def api(pool: Pool) -> AsyncIterator[httpx.AsyncClient]:
-    settings = AdminSettings(database_url="postgresql://unused", dev_auth=True)
-    app = create_admin_app(settings, pool)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost:8080") as c:
-        assert (await c.get("/auth/dev-login", follow_redirects=False)).status_code == 307
-        yield c
 
 
 async def test_nothing_without_signing_in(pool: Pool) -> None:
