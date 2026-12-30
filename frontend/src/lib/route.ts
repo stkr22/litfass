@@ -2,16 +2,21 @@ import { useSyncExternalStore } from 'react';
 
 export type Route =
   | { page: 'sources' }
+  | { page: 'events' }
+  | { page: 'event'; id: number }
   | { page: 'source'; name: string }
   | { page: 'new' }
   | { page: 'defaults' }
   | { page: 'history' };
 
 export function parseHash(hash: string): Route {
-  const path = hash.replace(/^#\/?/, '').replace(/\/+$/, '');
+  const path = hash.replace(/\?.*$/, '').replace(/^#\/?/, '').replace(/\/+$/, '');
   if (path === 'new') return { page: 'new' };
   if (path === 'defaults') return { page: 'defaults' };
   if (path === 'history') return { page: 'history' };
+  const event = /^events\/(\d{1,15})$/.exec(path);
+  if (event) return { page: 'event', id: Number(event[1]) };
+  if (path === 'events' || path.startsWith('events/')) return { page: 'events' };
   const m = /^sources\/(.+)$/.exec(path);
   if (m?.[1]) {
     try {
@@ -24,7 +29,7 @@ export function parseHash(hash: string): Route {
 }
 
 export function pageTitle(route: Route): string {
-  const name = { sources: 'Sources', source: '', new: 'New source', defaults: 'Defaults', history: 'History' }[route.page];
+  const name = { sources: 'Sources', events: 'Events', event: 'Event', source: '', new: 'New source', defaults: 'Defaults', history: 'History' }[route.page];
   return `${route.page === 'source' ? route.name : name} · litfass admin`;
 }
 
@@ -82,6 +87,12 @@ export function go(href: string): void {
   } else {
     window.location.hash = href;
   }
+}
+
+/** Change the address without a new entry in the browser's history, e.g. while someone types a filter. */
+export function replaceHash(href: string): void {
+  window.history.replaceState(null, '', href);
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
 }
 
 export function navigateNow(href: string): void {

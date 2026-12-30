@@ -103,7 +103,7 @@ export function SourceFields({ form, patch, setType, errors, options, inherited,
             <TextField label="City" value={form.city} onChange={(v) => patch({ city: v })} placeholder={inherited.city} error={err('city')} />
             <TextField label="Timezone" value={form.timezone} onChange={(v) => patch({ timezone: v })} placeholder={inherited.timezone} mono error={err('timezone')} />
           </div>
-          <fieldset className="space-y-3 rounded-md border border-line p-3">
+          <fieldset className="space-y-3 rounded border border-line p-3">
             <legend className="px-1 text-sm font-medium">Default venue (optional)</legend>
             <p className="text-xs text-dim">Where events take place when the page does not say, as on a venue&apos;s own site. An event that names another address or town keeps it. A name or an address is enough; the position is looked up. Changes reach stored events on the crawler&apos;s next tick (every 15 minutes).</p>
             <div className={grid}>

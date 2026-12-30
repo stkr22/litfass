@@ -9,8 +9,8 @@ const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ')
 // --- buttons and links -------------------------------------------------------------------------------
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-accent text-onaccent border-transparent hover:opacity-90',
-  secondary: 'bg-surface text-fg border-line hover:bg-subtle',
+  primary: 'bg-action text-onaction border-action hover:opacity-85',
+  secondary: 'bg-surface text-fg border-field hover:bg-subtle',
   danger: 'bg-surface text-bad border-bad hover:bg-badbg',
   ghost: 'bg-transparent text-fg border-transparent hover:bg-subtle',
 };
@@ -19,14 +19,14 @@ export function Button({ variant = 'secondary', className, type = 'button', ...r
   return (
     <button
       type={type}
-      className={cx('inline-flex items-center justify-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50', VARIANTS[variant], className)}
+      className={cx('inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded border px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50', VARIANTS[variant], className)}
       {...rest}
     />
   );
 }
 
 /** An anchor to a hash route that asks before discarding unsaved edits. */
-export function Link({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+export function Link({ href, children, className, plain }: { href: string; children: ReactNode; className?: string; plain?: boolean }) {
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (isDirtyNow() && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
       e.preventDefault();
@@ -34,7 +34,7 @@ export function Link({ href, children, className }: { href: string; children: Re
     }
   };
   return (
-    <a href={href} onClick={onClick} className={cx('text-accent hover:underline', className)}>
+    <a href={href} onClick={onClick} className={cx(!plain && 'underline decoration-field decoration-1 underline-offset-3 hover:decoration-accent hover:decoration-2', className)}>
       {children}
     </a>
   );
@@ -47,12 +47,12 @@ const TONES: Record<Tone, string> = {
   warn: 'bg-warnbg text-warn',
   bad: 'bg-badbg text-bad',
   info: 'bg-infobg text-info',
-  neutral: 'bg-subtle text-dim',
+  neutral: 'bg-line text-fg',
 };
 
 export function Badge({ tone = 'neutral', title, children }: { tone?: Tone; title?: string; children: ReactNode }) {
   return (
-    <span title={title} className={cx('inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium', TONES[tone])}>
+    <span title={title} className={cx('inline-block whitespace-nowrap rounded-sm px-1.5 py-0.5 text-xs font-semibold', TONES[tone])}>
       {children}
     </span>
   );
@@ -73,13 +73,32 @@ export function StatusBadge({ status, error }: { status: string | null | undefin
   );
 }
 
+/** On or off, applied at once. */
+export function Switch({ checked, label, disabled, onChange }: { checked: boolean; label: string; disabled?: boolean; onChange: () => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={onChange}
+      className={cx('relative inline-block h-5 w-9 shrink-0 cursor-pointer rounded-full border align-middle disabled:opacity-60', checked ? 'border-action bg-action' : 'border-field bg-subtle')}>
+      <span className={cx('absolute top-0.5 size-3.5 rounded-full', checked ? 'left-[1.1rem] bg-onaction' : 'left-0.5 bg-field')} />
+    </button>
+  );
+}
+
 // --- layout -----------------------------------------------------------------------------------------------
+export function PageTitle({ children, className }: { children: ReactNode; className?: string }) {
+  return <h1 className={cx('font-poster text-5xl leading-[0.9] font-extrabold', className)}>{children}</h1>;
+}
+
+/** The frame around a table; see `.table` in index.css. */
+export function TableFrame({ children }: { children: ReactNode }) {
+  return <div className="overflow-x-auto rounded border border-line bg-surface">{children}</div>;
+}
+
 export function Card({ title, children, actions, className }: { title?: ReactNode; children: ReactNode; actions?: ReactNode; className?: string }) {
   return (
-    <section className={cx('rounded-lg border border-line bg-surface', className)}>
+    <section className={cx('rounded border border-line bg-surface', className)}>
       {(title || actions) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-          <h2 className="text-sm font-semibold">{title}</h2>
+          <h2 className="font-poster text-xl leading-none font-bold">{title}</h2>
           {actions}
         </div>
       )}
@@ -90,7 +109,7 @@ export function Card({ title, children, actions, className }: { title?: ReactNod
 
 export function Banner({ tone = 'bad', children }: { tone?: 'bad' | 'warn' | 'info'; children: ReactNode }) {
   return (
-    <div role={tone === 'bad' ? 'alert' : 'status'} className={cx('rounded-md px-3 py-2 text-sm', TONES[tone])}>
+    <div role={tone === 'bad' ? 'alert' : 'status'} className={cx('rounded px-3 py-2 text-sm', TONES[tone])}>
       {children}
     </div>
   );
@@ -124,7 +143,7 @@ function FieldShell({ id, label, hint, error, children }: FieldMeta & { id: stri
 }
 
 const inputCls = (error?: string) =>
-  cx('block w-full rounded-md border bg-surface px-2.5 py-1.5 text-sm disabled:bg-subtle disabled:text-dim', error ? 'border-bad' : 'border-line');
+  cx('block w-full rounded border bg-surface px-2.5 py-1.5 text-sm disabled:bg-subtle disabled:text-dim', error ? 'border-bad' : 'border-field');
 
 function describedBy(id: string, m: FieldMeta) {
   return { 'aria-describedby': [m.hint && `${id}-hint`, m.error && `${id}-err`].filter(Boolean).join(' ') || undefined, 'aria-invalid': m.error ? true : undefined };
@@ -173,7 +192,7 @@ export function CheckboxField({ label, hint, checked, onChange, warn }: { label:
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-2">
-        <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-[var(--accent)]" aria-describedby={hint ? `${id}-hint` : undefined} />
+        <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-[var(--action)]" aria-describedby={hint ? `${id}-hint` : undefined} />
         <label htmlFor={id} className="text-sm font-medium">{label}</label>
       </div>
       {hint && <p id={`${id}-hint`} className="text-xs text-dim">{hint}</p>}
@@ -220,8 +239,8 @@ export function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel
   }, [open]);
   return (
     <dialog ref={ref} aria-labelledby={titleId} onCancel={(e) => { e.preventDefault(); onCancel(); }}
-      className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border border-line bg-surface p-5 shadow-xl">
-      <h2 id={titleId} className="text-base font-semibold">{title}</h2>
+      className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded border border-line bg-surface p-5 shadow-xl">
+      <h2 id={titleId} className="font-poster text-2xl leading-tight font-bold">{title}</h2>
       <div className="mt-2 space-y-2 text-sm">{children}</div>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <Button onClick={onCancel}>{cancelLabel}</Button>
@@ -249,7 +268,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div aria-live="polite" className="fixed inset-x-4 bottom-4 z-50 flex flex-col items-end gap-2">
         {toasts.map((t) => (
           <div key={t.id} role={t.tone === 'bad' ? 'alert' : 'status'}
-            className={cx('flex max-w-md items-start gap-3 rounded-md border px-3 py-2 text-sm shadow-lg', t.tone === 'ok' ? 'border-ok bg-okbg text-ok' : 'border-bad bg-badbg text-bad')}>
+            className={cx('flex max-w-md items-start gap-3 rounded border px-3 py-2 text-sm shadow-lg', t.tone === 'ok' ? 'border-ok bg-okbg text-ok' : 'border-bad bg-badbg text-bad')}>
             <span>{t.text}</span>
             <button type="button" aria-label="Dismiss" className="font-bold" onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>×</button>
           </div>

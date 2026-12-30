@@ -1,54 +1,73 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/sofia-sans';
+@import '@fontsource-variable/sofia-sans-extra-condensed';
 
+/* The Litfaßsäule: a dark cap, posters on paper. Red marks what is selected and nothing else, so that it does not
+   compete with errors; what can be pressed is ink. */
 :root {
   color-scheme: light dark;
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --subtle: #eef0f3;
-  --fg: #1a1d23;
-  --dim: #5b6270;
-  --line: #d9dce2;
-  --accent: #2f5fd0;
-  --onaccent: #ffffff;
-  --ok: #1d6b3a;
-  --okbg: #dff3e5;
-  --warn: #8a5300;
-  --warnbg: #fbecd0;
-  --bad: #b3261e;
-  --badbg: #fbe1de;
-  --info: #1f5a9e;
-  --infobg: #dce9f8;
+  --cap: #1c1b1f;
+  --oncap: #f1efe9;
+  --oncapdim: #b3afa8;
+  --bg: #efeeea;
+  --surface: #fdfdfb;
+  --subtle: #f0eeea;
+  --fg: #1c1b1f;
+  --dim: #625f5b;
+  --line: #d8d5ce;
+  --field: #928e87;
+  --accent: #c8161d;
+  --action: #1c1b1f;
+  --onaction: #fdfdfb;
+  --ok: #1d6538;
+  --okbg: #dcefe0;
+  --warn: #7d4b00;
+  --warnbg: #fae8c2;
+  --bad: #a8171d;
+  --badbg: #fbdfdc;
+  --info: #22508a;
+  --infobg: #dde8f5;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #14161a;
-    --surface: #1c1f25;
-    --subtle: #252932;
-    --fg: #e6e8ec;
-    --dim: #9aa1ae;
-    --line: #333844;
-    --accent: #7ea2f4;
-    --onaccent: #0f1420;
-    --ok: #7fd49a;
-    --okbg: #1b3326;
-    --warn: #f0be6c;
-    --warnbg: #3a2d14;
-    --bad: #f3918a;
-    --badbg: #3d1f1d;
-    --info: #8dbcf2;
-    --infobg: #1b2d44;
+    --cap: #0d0c0f;
+    --bg: #18171b;
+    --surface: #222126;
+    --subtle: #2c2b31;
+    --fg: #eceae4;
+    --dim: #a5a19b;
+    --line: #3a383f;
+    --field: #77737c;
+    --accent: #ff6f67;
+    --action: #eceae4;
+    --onaction: #18171b;
+    --ok: #86d3a0;
+    --okbg: #1d3527;
+    --warn: #efbf6a;
+    --warnbg: #3b2e14;
+    --bad: #ff9c94;
+    --badbg: #45201f;
+    --info: #98c1f2;
+    --infobg: #1f3049;
   }
 }
 
 @theme inline {
+  --font-sans: 'Sofia Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-poster: 'Sofia Sans Extra Condensed Variable', 'Sofia Sans Variable', ui-sans-serif, sans-serif;
+  --color-cap: var(--cap);
+  --color-oncap: var(--oncap);
+  --color-oncapdim: var(--oncapdim);
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-subtle: var(--subtle);
   --color-fg: var(--fg);
   --color-dim: var(--dim);
   --color-line: var(--line);
+  --color-field: var(--field);
   --color-accent: var(--accent);
-  --color-onaccent: var(--onaccent);
+  --color-action: var(--action);
+  --color-onaction: var(--onaction);
   --color-ok: var(--ok);
   --color-okbg: var(--okbg);
   --color-warn: var(--warn);
@@ -62,19 +81,94 @@
 body {
   background: var(--bg);
   color: var(--fg);
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-size: 14px;
+  font-family: var(--font-sans);
+  font-size: 15px;
   line-height: 1.45;
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--fg);
   outline-offset: 2px;
+}
+header :focus-visible {
+  outline-color: var(--oncap);
 }
 
 dialog {
   color: var(--fg);
 }
 dialog::backdrop {
-  background: rgb(0 0 0 / 0.5);
+  background: rgb(0 0 0 / 0.55);
+}
+
+/* Tables: rows on a wide screen, one card per row on a phone, where each cell carries its column's name. */
+.table {
+  width: 100%;
+  text-align: left;
+}
+.table th {
+  padding: 0.55rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.table td {
+  padding: 0.6rem 0.75rem;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+}
+.table tr > :first-child {
+  padding-left: 1rem;
+}
+.table tr > :last-child {
+  padding-right: 1rem;
+}
+@media (max-width: 47.99rem) {
+  .table,
+  .table tbody {
+    display: block;
+  }
+  .table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .table tr {
+    display: block;
+    padding: 0.75rem 1rem;
+    border-top: 1px solid var(--line);
+  }
+  .table tbody:first-of-type tr:first-child {
+    border-top: 0;
+  }
+  .table tr > td {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.2rem 0;
+    border: 0;
+    text-align: right;
+  }
+  .table tr > td:first-child,
+  .table tr > td:last-child {
+    padding-inline: 0;
+  }
+  .table td::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--dim);
+  }
+  .table td[data-main] {
+    display: block;
+    text-align: left;
+  }
+  .table td[data-main]::before {
+    content: none;
+  }
+  .table td:empty {
+    display: none;
+  }
 }
