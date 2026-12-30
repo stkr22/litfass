@@ -14,6 +14,7 @@ from prometheus_client import start_http_server
 
 from litfass.config import Settings, get_settings
 from litfass.db import connect, migrate_with_retry
+from litfass.duplicates import regroup
 from litfass.embeddings import document_text
 from litfass.ingest import (
     Item,
@@ -109,6 +110,7 @@ async def _import(settings: Settings, args: argparse.Namespace) -> None:
             await finish_run(conn, run_id, "failed", 0, f"{type(exc).__name__}: {exc}")
             raise
         await finish_run(conn, run_id, "success", len(items))
+        await regroup(conn, settings.tz)
     print(f"{len(items)} items, {inserted} new, {len(items) - inserted} updated")
 
 
@@ -168,7 +170,9 @@ def main(argv: list[str] | None = None) -> None:
     imp = sub.add_parser("import", help="upsert a JSON-lines file of items for one source")
     imp.add_argument("file")
     imp.add_argument("--source-name", required=True)
-    imp.add_argument("--source-type", required=True, choices=["venue", "museum", "youtube", "feed", "shop"])
+    imp.add_argument(
+        "--source-type", required=True, choices=["venue", "museum", "youtube", "feed", "shop", "aggregator"]
+    )
     imp.add_argument("--source-url", required=True)
     imp.add_argument("--city")
     imp.add_argument("--no-embed", action="store_true", help="skip the embedding endpoint")

@@ -30,6 +30,7 @@ from litfass.crawl.snapshots import SnapshotStore, snapshot_key
 from litfass.crawl.store import load_sources as load_db_sources
 from litfass.crawl.store import take_run_requests
 from litfass.db import connect
+from litfass.duplicates import regroup
 from litfass.geocode import Geocoder
 from litfass.ingest import (
     Item,
@@ -599,7 +600,19 @@ async def _scrape_live(
 
     await asyncio.gather(*(one(s) for s in due))
     await _locate(svc, dsn, [(ids[s.name], s.default_venue) for s in selected])
+    if sources:
+        await _group(dsn, ZoneInfo(sources[0].timezone))
     return 0
+
+
+async def _group(dsn: str, tz: ZoneInfo) -> None:
+    """Find the events that are stored more than once: also after a tick without a due source, as venues may be new."""
+    try:
+        async with await connect(dsn) as conn:
+            if changed := await regroup(conn, tz):
+                log.info("grouping duplicates changed %d events", changed)
+    except Exception:
+        log.exception("grouping duplicates failed; the next run tries again")
 
 
 async def _locate(svc: Services, dsn: str, defaults: list[tuple[int, dict[str, Any] | None]]) -> None:

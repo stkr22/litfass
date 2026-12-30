@@ -464,7 +464,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "venue" | "museum" | "youtube" | "feed" | "shop";
+            type: "venue" | "museum" | "youtube" | "feed" | "shop" | "aggregator";
             /** Url */
             url?: string | null;
             /**

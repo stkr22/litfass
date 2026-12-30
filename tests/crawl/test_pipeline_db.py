@@ -14,7 +14,7 @@ from litfass.crawl.config import CrawlerSettings, ResolvedSource, Source
 from litfass.crawl.fetch import Fetcher
 from litfass.crawl.runner import Services, _process, _scrape_live, close_stuck_runs, sync_sources
 from litfass.db import ensure_crawler_grants
-from litfass.ingest import touch_source
+from litfass.ingest import Item, touch_source, upsert_event, upsert_source
 from litfass.metrics import Metrics
 
 from .conftest import FIXTURES, make_source
@@ -303,3 +303,36 @@ async def test_waiting_for_a_busy_host_does_not_take_a_slot(
     svc = Services(settings.model_copy(update={"max_concurrency": 2}), Fetcher("test-agent"), None, None, None, [])
     await _scrape_live(svc, sources, sources, force=True, extractor=None, from_db=False)
     assert order[-1] == "a2"  # b ran beside a1 instead of waiting behind a2
+
+
+async def crawl_with_a_twin(conn: AsyncConnection[DictRow], web: Web, settings: CrawlerSettings) -> int:
+    """Crawl the club, whose Pub Quiz an aggregator lists as well. Returns the exit code."""
+    guide = await upsert_source(conn, "guide", "aggregator", "https://guide.example")
+    start = datetime(2026, 11, 24, 18, tzinfo=UTC)
+    await upsert_event(conn, guide, Item(title="PUB QUIZ", dedupe_key="q", kind="event", starts_at=start))
+    src = make_source(url="https://club.example/events.ics", extractor="ical")
+    svc = Services(settings, Fetcher("test-agent", client=web.client()), None, None, None, [])
+    try:
+        return await _scrape_live(svc, [src], [src], force=True, extractor=None, from_db=False)
+    finally:
+        await svc.fetcher.aclose()
+
+
+async def test_a_crawl_groups_duplicates(conn: AsyncConnection[DictRow], web: Web, settings: CrawlerSettings) -> None:
+    assert await crawl_with_a_twin(conn, web, settings) == 0
+    cur = await conn.execute(
+        """SELECT s.name, m.title FROM events c
+           JOIN sources s ON s.id = c.source_id JOIN events m ON m.id = c.main_id"""
+    )
+    assert await cur.fetchall() == [{"name": "guide", "title": "Pub Quiz"}]
+
+
+async def test_failed_grouping_does_not_fail_the_crawl(
+    conn: AsyncConnection[DictRow], web: Web, settings: CrawlerSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_a: object) -> int:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("litfass.crawl.runner.regroup", broken)
+    assert await crawl_with_a_twin(conn, web, settings) == 0
+    assert [r["status"] for r in await runs(conn)] == ["success"]

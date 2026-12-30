@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-SourceType = Literal["venue", "museum", "youtube", "feed", "shop"]
+SourceType = Literal["venue", "museum", "youtube", "feed", "shop", "aggregator"]
 Render = Literal["http", "browser", "browser_stealth"]
 ExtractorName = Literal["auto", "ical", "rss", "youtube", "jsonld", "selectors", "llm"]
 ResponseFormat = Literal["json_schema", "none"]

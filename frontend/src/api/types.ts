@@ -27,7 +27,7 @@ export type SourceBody = Omit<Source, Defaulted> & Partial<Pick<Source, Defaulte
 export type DefaultsBody = Omit<Defaults, 'politeness'> & { politeness: Politeness };
 
 export const FALLBACK_OPTIONS: Options = {
-  source_types: ['venue', 'museum', 'youtube', 'feed', 'shop'],
+  source_types: ['venue', 'museum', 'youtube', 'feed', 'shop', 'aggregator'],
   renders: ['http', 'browser', 'browser_stealth'],
   extractors: ['auto', 'ical', 'rss', 'youtube', 'jsonld', 'selectors', 'llm'],
   kinds: ['event', 'exhibition', 'video', 'sale', 'other'],
