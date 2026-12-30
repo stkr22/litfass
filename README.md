@@ -64,7 +64,8 @@ travel time is never estimated.
 
 ## Data model
 
-- `sources`: venue sites, museums, channels and feeds (`type` is `venue`, `museum`, `youtube` or `feed`). A `youtube`
+- `sources`: venue sites, museums, channels and feeds (`type` is `venue`, `museum`, `youtube`, `feed`, `shop` or
+  `aggregator`, a site that lists other people's events). A `youtube`
   source takes the channel's `channel_id` (`UC...`) and reads its uploads playlist (`UULF...`), which has the same videos
   as the channel feed without the Shorts, each with its full description
 - `venues`: name, city, address, lat/lon with `precision` (`exact`; `town`: the middle of the town; NULL: unknown),

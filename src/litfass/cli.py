@@ -168,7 +168,9 @@ def main(argv: list[str] | None = None) -> None:
     imp = sub.add_parser("import", help="upsert a JSON-lines file of items for one source")
     imp.add_argument("file")
     imp.add_argument("--source-name", required=True)
-    imp.add_argument("--source-type", required=True, choices=["venue", "museum", "youtube", "feed", "shop"])
+    imp.add_argument(
+        "--source-type", required=True, choices=["venue", "museum", "youtube", "feed", "shop", "aggregator"]
+    )
     imp.add_argument("--source-url", required=True)
     imp.add_argument("--city")
     imp.add_argument("--no-embed", action="store_true", help="skip the embedding endpoint")

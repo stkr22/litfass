@@ -8,3 +8,4 @@ dist/
 coverage.xml
 .vscode/
 .pytest_cache/
+.agent-dev/

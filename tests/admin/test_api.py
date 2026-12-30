@@ -181,3 +181,9 @@ async def test_the_page_is_revalidated_and_a_missing_asset_is_not_the_page(pool:
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
         assert (await c.get("/")).headers["cache-control"] == "no-cache"
         assert (await c.get("/assets/index-old.js")).status_code == 404
+
+
+async def test_a_source_can_be_an_aggregator(api: httpx.AsyncClient) -> None:
+    r = await api.post("/api/sources", json={**CLUB, "type": "aggregator"})
+    assert r.is_success and r.json()["type"] == "aggregator"
+    assert (await api.get("/api/sources")).json()[0]["type"] == "aggregator"
