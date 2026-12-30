@@ -22,10 +22,12 @@ RRF_K = 60
 CANDIDATES = 50
 SUMMARY_CHARS = 300
 
-_LIST_COLUMNS = """
-    l.id, l.title, l.kind, l.starts_at, l.ends_at, coalesce(l.city, v.town) AS city, l.url,
+# A venue taken from a copy brings the town that copy states.
+_CITY = "coalesce(l.city, CASE WHEN l.venue_id IS NULL THEN g.city END)"
+_LIST_COLUMNS = f"""
+    l.id, l.title, l.kind, l.starts_at, l.ends_at, coalesce({_CITY}, v.town) AS city, l.url,
     nullif(l.status, 'scheduled') AS status, l.lifecycle, l.is_stale, l.registration_state,
-    l.registration_opens_at, l.registration_closes_at, l.tickets_url,
+    l.registration_opens_at, l.registration_closes_at, coalesce(l.tickets_url, g.tickets_url) AS tickets_url,
     left(l.summary, %(summary_chars)s::int) AS summary,
     v.name AS venue, v.address AS venue_address, s.name AS source, u.status AS tracked_status
 """
@@ -42,24 +44,28 @@ _LOCATION_COLUMNS = f"""
 FARTHER_STEPS_KM = (5, 15, 30, 80)
 """How much farther the radii are at which the shows beyond the limit are counted."""
 # One user for now: the owner column exists so a second person needs no migration, but no tool takes it.
+# ``g`` is what the copies of the row add: an event stored more than once is listed as one row, and the others point to
+# it with ``main_id`` (see litfass.duplicates).
 _LIST_FROM = """
     FROM event_lifecycle l
     JOIN sources s ON s.id = l.source_id
-    LEFT JOIN venues v ON v.id = l.venue_id
     LEFT JOIN event_user_state u ON u.event_id = l.id AND u.owner = 'default'
+    LEFT JOIN LATERAL (
+        SELECT array_agg(c.id) AS ids,
+               min(cu.status) AS tracked_status,  -- dismissed, planned, raised: handled ones first
+               (array_agg(c.tickets_url ORDER BY c.id) FILTER (WHERE c.tickets_url IS NOT NULL))[1] AS tickets_url,
+               (array_agg(c.venue_id ORDER BY c.id) FILTER (WHERE c.venue_id IS NOT NULL))[1] AS venue_id,
+               (array_agg(c.city ORDER BY c.id) FILTER (WHERE c.venue_id IS NOT NULL))[1] AS city
+        FROM events c
+        LEFT JOIN event_user_state cu ON cu.event_id = c.id AND cu.owner = 'default'
+        WHERE c.main_id = l.id
+    ) g ON true
+    LEFT JOIN venues v ON v.id = coalesce(l.venue_id, g.venue_id)
 """
-# Rows an upstream lists twice (same normalised title, start and venue, e.g. one with and one without its link)
-# collapse to one: the row with a ticket link, then one with a URL, then the oldest id. The others stay in the
-# database and show up as `also_listed_as`.
-_NORM_TITLE = "lower(btrim(regexp_replace(l.title, '[^[:alnum:]]+', ' ', 'g')))"
-_DUP_PARTITION = f"PARTITION BY {_NORM_TITLE}, l.starts_at, l.venue_id"
-_DUP_HELPERS = ("dup_rank", "dup_ids", "dup_window_start", "dup_tracked_status")
-# Not dismissed or planned, under this id or that of a twin: otherwise the twin comes back as a fresh suggestion.
-_NOT_HANDLED = f"""NOT EXISTS (
-    SELECT 1 FROM event_user_state hu JOIN events h ON h.id = hu.event_id
-    WHERE hu.owner = 'default' AND hu.status IN ('dismissed', 'planned')
-      AND {_NORM_TITLE.replace("l.title", "h.title")} = {_NORM_TITLE}
-      AND h.starts_at IS NOT DISTINCT FROM l.starts_at AND h.venue_id IS NOT DISTINCT FROM l.venue_id)"""
+_NOT_A_COPY = "l.main_id IS NULL"
+_DUP_HELPERS = ("dup_ids", "dup_window_start", "dup_tracked_status")
+# Not dismissed or planned, under this id or that of a copy: otherwise the copy comes back as a fresh suggestion.
+_NOT_HANDLED = "coalesce(least(u.status, g.tracked_status), 'raised') NOT IN ('dismissed', 'planned')"
 COMPACT_FIELDS = (
     "id",
     "title",
@@ -176,12 +182,14 @@ class Filters:
             clauses.append(_NOT_HANDLED)
         if self.city:
             # An event without any known town may be in that of its source; the result marks it as unknown.
-            clauses.append(f"""lower(%(city)s) IN (lower(l.city), lower(v.town),
+            clauses.append(f"""lower(%(city)s) IN (lower({_CITY}), lower(v.town),
                 CASE WHEN {_PLACELESS} OR ({_UNPLACED} AND l.city IS NULL) THEN lower(coalesce(v.city, s.city)) END)""")
             p["city"] = self.city.strip()
         if self.source:
             # A source or a venue name: "anything new from <channel/venue>".
-            clauses.append("(s.name ILIKE %(source)s OR v.name ILIKE %(source)s)")
+            clauses.append("""(s.name ILIKE %(source)s OR v.name ILIKE %(source)s OR EXISTS (
+                SELECT 1 FROM events c JOIN sources cs ON cs.id = c.source_id
+                WHERE c.main_id = l.id AND cs.name ILIKE %(source)s))""")
             p["source"] = f"%{self.source.strip()}%"
         if self.new_since:
             clauses.append("l.first_seen >= %(new_since)s")
@@ -212,24 +220,20 @@ def _day_start(when: datetime | None, tz: ZoneInfo) -> datetime:
     return datetime.combine((when or datetime.now(tz)).astimezone(tz).date(), time.min, tzinfo=tz)
 
 
-def _collapsed(where: LiteralString, order: LiteralString, limit: LiteralString = "LIMIT %(limit)s") -> LiteralString:
-    """Build the list query with duplicate rows collapsed before ``order`` and ``limit`` apply.
+def _listed(where: LiteralString, order: LiteralString, limit: LiteralString = "LIMIT %(limit)s") -> LiteralString:
+    """Build the list query: one row per event, however often it is stored.
 
     ``order`` may only name output columns (``ends_at``, ``dup_window_start``, ...).
     """
     return f"""
         SELECT * FROM (
             SELECT {_LIST_COLUMNS}, {_LOCATION_COLUMNS},
-                   row_number() OVER (dup ORDER BY (l.tickets_url IS NOT NULL) DESC, (l.url IS NOT NULL) DESC, l.id)
-                       AS dup_rank,
-                   array_agg(l.id) OVER dup AS dup_ids,
-                   min(u.status) OVER dup AS dup_tracked_status,  -- dismissed, planned, raised: handled ones first
+                   g.ids AS dup_ids,
+                   least(u.status, g.tracked_status) AS dup_tracked_status,
                    l.window_start AS dup_window_start
             {_LIST_FROM}
-            WHERE {where}
-            WINDOW dup AS ({_DUP_PARTITION})
+            WHERE {where} AND {_NOT_A_COPY}
         ) d
-        WHERE dup_rank = 1
         ORDER BY geo_unplaced AND %(near_lat)s::float8 IS NOT NULL, {order}
         {limit}
     """
@@ -247,8 +251,8 @@ def _row(r: dict[str, Any], tz: ZoneInfo) -> dict[str, Any]:
         out[k] = _fmt(v, tz)
     if "geo_unplaced" in r:
         out["_geo"] = (r["geo_venue_id"], r["geo_lat"], r["geo_lon"])  # for travel times; ``listing`` drops it
-    if others := sorted(i for i in r.get("dup_ids") or [] if i != r["id"]):
-        out["also_listed_as"] = others
+    if others := r.get("dup_ids"):
+        out["also_listed_as"] = sorted(others)
         if tracked := r.get("dup_tracked_status"):
             out["tracked_status"] = tracked
     return out
@@ -283,6 +287,7 @@ async def _keyword_ids(pool: Pool, where: LiteralString, params: dict[str, Any],
     sql = f"""
         SELECT l.id
         {_LIST_FROM}
+        JOIN events m ON coalesce(m.main_id, m.id) = l.id  -- the row itself and its copies
         CROSS JOIN LATERAL (
             SELECT websearch_to_tsquery('german', %(q)s) || websearch_to_tsquery('english', %(q)s) AS strict,
                    coalesce(string_agg(
@@ -294,8 +299,9 @@ async def _keyword_ids(pool: Pool, where: LiteralString, params: dict[str, Any],
             FROM regexp_split_to_table(%(q)s, '[[:space:]]+') w
             WHERE numnode(plainto_tsquery('german', w)) > 0 AND numnode(plainto_tsquery('english', w)) > 0
         ) q
-        WHERE {where} AND l.search @@ q.loose
-        ORDER BY (l.search @@ q.strict) DESC, ts_rank_cd(l.search, q.loose) DESC, l.id
+        WHERE {where} AND {_NOT_A_COPY} AND m.search @@ q.loose
+        GROUP BY l.id
+        ORDER BY bool_or(m.search @@ q.strict) DESC, max(ts_rank_cd(m.search, q.loose)) DESC, l.id
         LIMIT %(cand)s
     """
     return [r["id"] for r in await _fetch(pool, sql, {**params, "q": query})]
@@ -307,9 +313,11 @@ async def _semantic_hits(
     """Vector hits within ``max_distance``, nearest first (dicts keep insertion order)."""
     sql = f"""
         SELECT id, distance FROM (
-            SELECT l.id, l.embedding <=> %(vec)s::vector AS distance
+            SELECT l.id, min(m.embedding <=> %(vec)s::vector) AS distance
             {_LIST_FROM}
-            WHERE {where} AND l.embedding IS NOT NULL AND l.embedding_model = %(model)s
+            JOIN events m ON coalesce(m.main_id, m.id) = l.id  -- the row itself and its copies
+            WHERE {where} AND {_NOT_A_COPY} AND m.embedding IS NOT NULL AND m.embedding_model = %(model)s
+            GROUP BY l.id
         ) d
         WHERE distance <= %(max_distance)s
         ORDER BY distance, id
@@ -339,7 +347,7 @@ async def search(
     if not query:
         rows = await _fetch(
             pool,
-            _collapsed(where, _NEW_FIRST),
+            _listed(where, _NEW_FIRST),
             {**base, "limit": limit, "first_day": _day_start(filters.date_from, tz)},
         )
         results = [_row(r, tz) for r in rows]
@@ -367,8 +375,7 @@ async def search(
     ordered = sorted(scores, key=lambda i: (-scores[i], i))
     rows = []
     if ordered:
-        # Collapse among the candidates, then rank and cut: a duplicate must not take a slot of the limit.
-        sql = _collapsed("l.id = ANY(%(ids)s)", "id", "")
+        sql = _listed("l.id = ANY(%(ids)s)", "id", "")
         by_id = {r["id"]: r for r in await _fetch(pool, sql, {**base, "ids": ordered})}
         rows = [by_id[i] for i in ordered if i in by_id]
         if filters.near:
@@ -406,7 +413,7 @@ async def farther_away(pool: Pool, filters: Filters, extra: LiteralString = "TRU
 
 async def _summarise_farther(pool: Pool, where: LiteralString, params: dict[str, Any], max_km: float) -> dict[str, Any]:
     """Count the shows, cumulated at a few larger radii, each of which the agent can pass on as ``max_km``."""
-    sql = _collapsed(where, "distance_km, id", "")
+    sql = _listed(where, "distance_km, id", "")
     rows = await _fetch(pool, sql, {**params, "summary_chars": 0})
     if not rows:
         return {}
@@ -485,7 +492,7 @@ async def upcoming(pool: Pool, filters: Filters, days: int, tz: ZoneInfo, limit:
     Today's and later starts come first (see ``_NEW_FIRST``).
     """
     where = filters.where()
-    sql = _collapsed(
+    sql = _listed(
         f"{where} AND {UPCOMING}",
         _NEW_FIRST,
     )
@@ -502,7 +509,7 @@ async def upcoming(pool: Pool, filters: Filters, days: int, tz: ZoneInfo, limit:
 async def ending_soon(pool: Pool, filters: Filters, days: int, tz: ZoneInfo, limit: int = 50) -> list[dict[str, Any]]:
     """Items with an explicit end date in the next ``days`` days, soonest first."""
     where = filters.where()
-    sql = _collapsed(
+    sql = _listed(
         f"{where} AND {ENDING_SOON}",
         "ends_at, id",
     )
@@ -550,7 +557,7 @@ async def registration_deadlines(
     """Not-ended, not-cancelled items whose registration closes (or opens) within the next ``days`` days."""
     order: LiteralString = "registration_closes_at, id" if which == "closing" else "registration_opens_at, id"
     where = filters.where()
-    sql = _collapsed(
+    sql = _listed(
         f"{where} AND {registration_window(which)}",
         order,
     )

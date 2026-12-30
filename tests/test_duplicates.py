@@ -18,7 +18,7 @@ from litfass.duplicates import regroup
 from litfass.ingest import Item, upsert_event, upsert_source
 from litfass.queries import Filters, parse_when
 
-from .conftest import days
+from .conftest import FakeEmbedder, days
 
 TZ = ZoneInfo("Europe/Berlin")
 VENUE = {"name": "Comedy Club", "city": "Berlin"}
@@ -49,6 +49,7 @@ async def twins(conn: AsyncConnection[DictRow]) -> dict[str, int]:
     ids = {}
     for name, it in rows.items():
         ids[name], _ = await upsert_event(conn, src, it)
+    await regroup(conn, TZ)
     return ids
 
 
@@ -96,6 +97,7 @@ async def test_ending_soon_and_registration_deadlines_collapse(conn: AsyncConnec
     start = days(1)
     for key, url in (("t:x", None), ("u:x", "https://s.example/x")):
         await upsert_event(conn, src, item(key, "Workshop", start, url=url, **kw))
+    await regroup(conn, TZ)
     ending = await queries.ending_soon(pool, Filters(), 10, TZ)
     closing = await queries.registration_deadlines(pool, Filters(), 10, "closing", TZ)
     for rows in (ending, closing):
@@ -116,6 +118,7 @@ async def test_same_title_at_another_venue_is_not_a_duplicate(conn: AsyncConnect
         venue={"name": "Elsewhere", "city": "Berlin"},
     )
     await upsert_event(conn, src, other)
+    await regroup(conn, TZ)
     assert len(await queries.upcoming(pool, Filters(), 10, TZ)) == 2
 
 
@@ -208,3 +211,102 @@ async def test_an_import_groups_duplicates(
     await cli._import(Settings(database_url=schema), args)
     cur = await conn.execute("SELECT count(*) AS n FROM events WHERE title = 'Trivia' AND main_id IS NOT NULL")
     assert await cur.fetchone() == {"n": 1}
+
+
+LONG = "LICHT. Die neue Sammlung"
+FAR_AWAY = (54.3, 10.1)
+
+
+async def add_listing(conn: AsyncConnection[DictRow], day: int, **kw: Any) -> int:
+    """Add the aggregator's listing of the exhibition ``show`` sets up, for the day ``day`` days from now."""
+    guide = await upsert_source(conn, "City Guide", "aggregator", "https://guide.example")
+    key = f"u:{day}"
+    id_, _ = await upsert_event(
+        conn, guide, Item(title=LONG, dedupe_key=key, kind="exhibition", starts_at=days(day), **kw)
+    )
+    return id_
+
+
+@pytest.fixture
+async def show(conn: AsyncConnection[DictRow]) -> dict[str, Any]:
+    """A museum's exhibition without a venue or ticket link, and an aggregator's listings of it, which have both."""
+    museum = await upsert_source(conn, "Museum", "museum", "https://museum.example")
+    own, _ = await upsert_event(
+        conn, museum, Item(title="LICHT", dedupe_key="licht", kind="exhibition", ends_at=days(60))
+    )
+    venue = {"name": "Kunsthalle", "city": "Berlin", "lat": 52.52, "lon": 13.4}
+    copies = [
+        await add_listing(conn, -4, venue=venue, city="Berlin"),
+        await add_listing(conn, -3, venue=venue, tickets_url="https://t.example/1"),
+        await add_listing(conn, -2),
+    ]
+    await regroup(conn, TZ)
+    return {"own": own, "copies": copies}
+
+
+async def test_the_organisers_row_is_shown(pool: Pool, show: dict[str, Any]) -> None:
+    [row] = await queries.upcoming(pool, Filters(), 30, TZ)
+    assert (row["id"], row["title"], row["source"]) == (show["own"], "LICHT", "Museum")
+    assert row["also_listed_as"] == show["copies"]
+    # what only the copies know
+    assert (row["venue"], row["city"], row["tickets_url"]) == ("Kunsthalle", "Berlin", "https://t.example/1")
+    assert len(await queries.upcoming(pool, Filters(city="berlin"), 30, TZ)) == 1
+    assert await queries.upcoming(pool, Filters(city="Potsdam"), 30, TZ) == []
+
+
+async def test_a_borrowed_venue_counts_for_the_distance(pool: Pool, show: dict[str, Any]) -> None:
+    assert len(await queries.upcoming(pool, Filters(near=(52.5, 13.4), max_km=20), 30, TZ)) == 1
+    out = await queries.search(pool, None, "", Filters(near=FAR_AWAY, max_km=20), TZ)
+    assert out["count"] == 0 and out["farther_away"]["count"] == 1
+
+
+async def test_text_of_a_copy_finds_the_event(conn: AsyncConnection[DictRow], pool: Pool, show: dict[str, Any]) -> None:
+    out = await queries.search(pool, None, "Sammlung", Filters(), TZ)
+    assert [(r["id"], r["matched_by"]) for r in out["results"]] == [(show["own"], "keyword")]
+    vec = FakeEmbedder.vector("quiet art")
+    for id_ in show["copies"][:2]:
+        await conn.execute(
+            "UPDATE events SET embedding = %s::vector, embedding_model = %s WHERE id = %s",
+            (str(vec), FakeEmbedder.model, id_),
+        )
+    out = await queries.search(pool, FakeEmbedder(), "quiet art", Filters(), TZ)
+    assert [(r["id"], r["matched_by"]) for r in out["results"]] == [(show["own"], "semantic")]
+    assert out["results"][0]["semantic_distance"] < 0.01
+
+
+async def test_source_of_a_copy_finds_the_event(pool: Pool, show: dict[str, Any]) -> None:
+    for name in ("City Guide", "Museum", "Kunsthalle"):
+        rows = await queries.upcoming(pool, Filters(source=name), 30, TZ)
+        assert [r["id"] for r in rows] == [show["own"]], name
+    assert await queries.upcoming(pool, Filters(source="Elsewhere"), 30, TZ) == []
+
+
+async def test_dismissing_covers_copies_added_later(
+    conn: AsyncConnection[DictRow], pool: Pool, show: dict[str, Any]
+) -> None:
+    await queries.track_event(pool, show["copies"][0], "dismissed")
+    await add_listing(conn, -1)
+    await regroup(conn, TZ)
+    assert await queries.upcoming(pool, Filters(hide_handled=True), 30, TZ) == []
+    [row] = await queries.upcoming(pool, Filters(), 30, TZ)
+    assert row["tracked_status"] == "dismissed" and len(row["also_listed_as"]) == 4
+
+
+async def test_raised_is_not_handled(pool: Pool, show: dict[str, Any]) -> None:
+    await queries.track_event(pool, show["copies"][0], "raised")
+    [row] = await queries.upcoming(pool, Filters(hide_handled=True), 30, TZ)
+    assert row["tracked_status"] == "raised"
+
+
+async def test_an_ended_exhibition_does_not_come_back(
+    conn: AsyncConnection[DictRow], pool: Pool, show: dict[str, Any]
+) -> None:
+    await conn.execute("UPDATE events SET ends_at = %s WHERE id = %s", (days(-1), show["own"]))
+    await regroup(conn, TZ)
+    assert await queries.upcoming(pool, Filters(), 30, TZ) == []
+    assert (await queries.search(pool, None, "licht", Filters(), TZ))["count"] == 0
+
+
+async def test_my_events_keeps_a_tracked_copy(pool: Pool, show: dict[str, Any]) -> None:
+    await queries.track_event(pool, show["copies"][1], "planned")
+    assert [r["id"] for r in await queries.my_events(pool, None, False, TZ)] == [show["copies"][1]]
