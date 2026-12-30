@@ -2,6 +2,8 @@ import { request } from './client';
 import type {
   Defaults,
   DefaultsBody,
+  EventDetail,
+  EventPage,
   HistoryEntry,
   Me,
   Options,
@@ -27,5 +29,7 @@ export const api = {
   getDefaults: () => request<Defaults>('GET', '/api/defaults'),
   putDefaults: (body: DefaultsBody) => request<Defaults>('PUT', '/api/defaults', body),
   history: (limit: number) => request<HistoryEntry[]>('GET', `/api/history?limit=${limit}`),
+  listEvents: (query: string) => request<EventPage>('GET', `/api/events?${query}`),
+  getEvent: (id: number) => request<EventDetail>('GET', `/api/events/${id}`),
   logout: () => request<{ ok: boolean }>('POST', '/auth/logout'),
 };

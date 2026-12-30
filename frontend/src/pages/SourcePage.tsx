@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError } from '../api/client';
-import { useCreateSource, useDefaults, useDeleteSource, useOptions, useRunSource, useSetEnabled, useSource, useUpdateSource } from '../api/hooks';
-import { FALLBACK_OPTIONS, type RunMode, type SourceDetail } from '../api/types';
+import { useCreateSource, useDefaults, useDeleteSource, useOptions, useSetEnabled, useSource, useUpdateSource } from '../api/hooks';
+import { FALLBACK_OPTIONS, type SourceDetail } from '../api/types';
 import { HistoryList } from '../components/History';
+import { ReextractDialog, blocked, useRequestRun } from '../components/Recrawl';
 import { SourceFields, type Inherited } from '../components/SourceFields';
-import { Badge, Banner, Button, Card, ConfirmDialog, Link, LoadError, Loading, StatusBadge, useToast } from '../components/ui';
+import { Badge, Banner, Button, Card, ConfirmDialog, Link, LoadError, Loading, PageTitle, StatusBadge, TableFrame, useToast } from '../components/ui';
+import { eventsHref } from '../lib/events';
 import { mapApiError, type MappedErrors } from '../lib/errors';
 import {
   SOURCE_FIELDS, applyTypePreset, emptySourceForm, formFromConfig, isDirty, toSourcePayload, validateSourceForm, type SourceForm,
@@ -107,11 +109,13 @@ function Editor({ source }: { source?: SourceDetail }) {
       {source ? <Header source={source} /> : (
         <div>
           <p className="text-sm"><Link href="#/">Sources</Link> / New</p>
-          <h1 className="text-xl font-semibold">New source</h1>
+          <PageTitle className="mt-2">New source</PageTitle>
         </div>
       )}
       {source?.problem && <Banner>Invalid configuration: {source.problem}</Banner>}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      {source && <Tabs source={source} />}
+      {source && <h2 className="pt-3 font-poster text-3xl leading-none font-bold">Settings</h2>}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }} noValidate>
           {errors.banner && <Banner>{errors.banner}</Banner>}
           <SourceFields form={form} patch={patch} setType={setType} errors={errors.fields} options={options} inherited={inherited} creating={creating} />
@@ -123,7 +127,6 @@ function Editor({ source }: { source?: SourceDetail }) {
         </form>
         {source && <aside className="space-y-4 lg:order-last"><Effective source={source} /></aside>}
       </div>
-      {source && <Tabs source={source} />}
     </div>
   );
 }
@@ -152,30 +155,27 @@ function Effective({ source }: { source: SourceDetail }) {
 function Header({ source }: { source: SourceDetail }) {
   const toast = useToast();
   const setEnabled = useSetEnabled();
-  const run = useRunSource();
+  const run = useRequestRun(source.name);
   const del = useDeleteSource();
+  // A requested check can still become a re-extraction.
+  const upgrade = source.run_request === 'due' ? { ...source, run_request: null } : source;
   const [confirm, setConfirm] = useState<'delete' | 'full' | null>(null);
   const fail = (err: unknown) => toast('bad', err instanceof Error ? err.message : 'failed');
-
-  const doRun = (mode: RunMode) =>
-    run.mutate({ name: source.name, mode }, {
-      onSuccess: () => toast('ok', mode === 'full' ? 'Re-extraction requested; the crawler picks it up on its next 15-minute tick.' : 'Check requested; the crawler picks it up on its next 15-minute tick.'),
-      onError: fail,
-    });
 
   return (
     <div className="space-y-3">
       <div>
         <p className="text-sm"><Link href="#/">Sources</Link> / {source.name}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="break-all text-xl font-semibold">{source.name}</h1>
+        <div className="mt-2 mb-2 flex flex-wrap items-center gap-2">
+          <PageTitle className="mr-2 min-w-0 wrap-anywhere">{source.name}</PageTitle>
           <Badge>{source.type}</Badge>
           <Badge tone={source.enabled ? 'ok' : 'neutral'}>{source.enabled ? 'enabled' : 'disabled'}</Badge>
           <StatusBadge status={source.last_run?.status} error={source.last_run?.error} />
           {source.run_request && <Badge tone="info" title="The crawler will pick this up on its next tick">run requested: {source.run_request}</Badge>}
         </div>
-        <p className="text-sm text-dim">
-          {source.item_count} stored items · {source.unlocated_count > 0 && <>{source.unlocated_count} without a location (a default venue helps) · </>}last success{' '}
+        <p className="text-dim">
+          <Link href={eventsHref({ source: source.name, view: 'rows' })}>{source.item_count} stored items</Link>
+          {source.unlocated_count > 0 && <>, <Link href={eventsHref({ source: source.name, view: 'rows', unlocated: true })}>{source.unlocated_count} without a location</Link> (a default venue helps)</>}, last success{' '}
           <time dateTime={source.last_success_at ?? undefined} title={absoluteTime(source.last_success_at)}>{relativeTime(source.last_success_at)}</time>
         </p>
       </div>
@@ -183,17 +183,13 @@ function Header({ source }: { source: SourceDetail }) {
         <Button disabled={setEnabled.isPending} onClick={() => setEnabled.mutate({ name: source.name, enabled: !source.enabled }, { onSuccess: () => toast('ok', source.enabled ? 'Disabled.' : 'Enabled.'), onError: fail })}>
           {source.enabled ? 'Disable' : 'Enable'}
         </Button>
-        <Button disabled={run.isPending} onClick={() => doRun('due')}>Check now</Button>
-        <Button disabled={run.isPending} onClick={() => setConfirm('full')}>Re-extract now</Button>
+        <Button title={blocked(source) ?? undefined} disabled={run.isPending || blocked(source) !== null} onClick={() => run.request('due')}>Check now</Button>
+        <Button title={blocked(upgrade) ?? undefined} disabled={run.isPending || blocked(upgrade) !== null} onClick={() => setConfirm('full')}>Re-extract now</Button>
         <Button variant="danger" onClick={() => setConfirm('delete')}>Delete</Button>
       </div>
-      <p className="text-xs text-dim">Check now reads the page without waiting for the interval; an unchanged page is not extracted again. Requests are picked up on the crawler&apos;s next 15-minute tick, not instantly.</p>
+      <p className="text-sm text-dim">Check now reads the page without waiting for the interval; an unchanged page is not extracted again. Requests are picked up on the crawler&apos;s next 15-minute tick, not instantly.</p>
 
-      <ConfirmDialog open={confirm === 'full'} title="Re-extract now?" confirmLabel="Request re-extraction" busy={run.isPending}
-        onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); doRun('full'); }}>
-        <p>This ignores the unchanged-page check, so the page is read and sent to the extractor again even if it did not change. Use it after editing the intent.</p>
-        <p>The crawler picks the request up on its next 15-minute tick. It may use LLM calls.</p>
-      </ConfirmDialog>
+      <ReextractDialog name={source.name} open={confirm === 'full'} onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); run.request('full'); }} />
       <ConfirmDialog open={confirm === 'delete'} title={`Delete ${source.name}?`} confirmLabel="Delete source" danger busy={del.isPending}
         onCancel={() => setConfirm(null)}
         onConfirm={() => del.mutate(source.name, {
@@ -209,45 +205,48 @@ function Header({ source }: { source: SourceDetail }) {
 
 function Tabs({ source }: { source: SourceDetail }) {
   const [tab, setTab] = useState<'runs' | 'history'>('runs');
-  const tabCls = (t: string) => `border-b-2 px-3 py-2 text-sm font-medium ${tab === t ? 'border-accent text-fg' : 'border-transparent text-dim hover:text-fg'}`;
+  const tabCls = (t: string) => `cursor-pointer border-b-4 px-3 py-2 font-medium ${tab === t ? 'border-accent text-fg' : 'border-transparent text-dim hover:text-fg'}`;
   return (
     <section>
       <div role="tablist" aria-label="Runs and history" className="flex border-b border-line">
         <button role="tab" type="button" id="tab-runs" aria-selected={tab === 'runs'} aria-controls="panel-runs" className={tabCls('runs')} onClick={() => setTab('runs')}>Recent runs ({source.runs.length})</button>
         <button role="tab" type="button" id="tab-history" aria-selected={tab === 'history'} aria-controls="panel-history" className={tabCls('history')} onClick={() => setTab('history')}>History ({source.history.length})</button>
       </div>
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="rounded-b-lg border border-t-0 border-line bg-surface p-4">
-        {tab === 'runs' ? <Runs source={source} /> : <HistoryList entries={source.history} showSource={false} />}
+      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="pt-3">
+        {tab === 'runs' ? <Runs source={source} /> : <Card><HistoryList entries={source.history} showSource={false} /></Card>}
       </div>
     </section>
   );
 }
 
+const SHORT = 5;
+
 function Runs({ source }: { source: SourceDetail }) {
+  const [all, setAll] = useState(false);
   if (!source.runs.length) return <p className="text-dim">This source has not run yet.</p>;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[44rem] text-left text-sm">
-        <thead className="text-xs text-dim">
-          <tr>{['Started', 'Duration', 'Status', 'Extractor', 'LLM', 'New', 'Updated', 'Touched', 'Rejected', 'Error'].map((h) => <th key={h} scope="col" className="px-2 py-1.5 font-medium">{h}</th>)}</tr>
-        </thead>
-        <tbody>
-          {source.runs.map((r) => (
-            <tr key={r.id} className="border-t border-line align-top">
-              <td className="whitespace-nowrap px-2 py-1.5"><time dateTime={r.started_at} title={absoluteTime(r.started_at)}>{relativeTime(r.started_at)}</time></td>
-              <td className="whitespace-nowrap px-2 py-1.5">{formatDuration(r.started_at, r.finished_at)}</td>
-              <td className="px-2 py-1.5"><StatusBadge status={r.status} error={r.error} /></td>
-              <td className="px-2 py-1.5">{r.extractor ?? '–'}</td>
-              <td className="whitespace-nowrap px-2 py-1.5">{r.llm_provider ? `${r.llm_provider} × ${r.llm_calls}` : r.llm_calls || '–'}</td>
-              <td className="px-2 py-1.5 tabular-nums">{r.items_new}</td>
-              <td className="px-2 py-1.5 tabular-nums">{r.items_updated}</td>
-              <td className="px-2 py-1.5 tabular-nums">{r.items_touched}</td>
-              <td className="px-2 py-1.5 tabular-nums">{r.items_rejected}</td>
-              <td className="max-w-[22rem] break-words px-2 py-1.5 text-bad">{r.error}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="space-y-3">
+      <TableFrame>
+        <table className="table">
+          <thead><tr>{['Started', 'Duration', 'Status', 'Extractor', 'LLM calls', 'New', 'Updated', 'Touched', 'Rejected'].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+          <tbody>
+            {(all ? source.runs : source.runs.slice(0, SHORT)).map((r) => (
+              <tr key={r.id}>
+                <td data-label="Started" className="whitespace-nowrap"><time dateTime={r.started_at} title={absoluteTime(r.started_at)}>{relativeTime(r.started_at)}</time></td>
+                <td data-label="Duration" className="whitespace-nowrap">{formatDuration(r.started_at, r.finished_at)}</td>
+                <td data-label="Status"><div><StatusBadge status={r.status} error={r.error} />{r.error && <div className="mt-0.5 max-w-[26rem] break-words text-sm text-bad">{r.error}</div>}</div></td>
+                <td data-label="Extractor">{r.extractor ?? '–'}</td>
+                <td data-label="LLM calls" className="whitespace-nowrap tabular-nums">{r.llm_calls ? <span>{r.llm_calls}{r.llm_provider && <span className="text-dim" title="The provider that answered, as named when the run was made"> by {r.llm_provider}</span>}</span> : '–'}</td>
+                <td data-label="New" className="tabular-nums">{r.items_new}</td>
+                <td data-label="Updated" className="tabular-nums">{r.items_updated}</td>
+                <td data-label="Touched" className="tabular-nums">{r.items_touched}</td>
+                <td data-label="Rejected" className="tabular-nums">{r.items_rejected}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableFrame>
+      {source.runs.length > SHORT && <Button onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${source.runs.length}`}</Button>}
     </div>
   );
 }

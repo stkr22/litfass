@@ -248,7 +248,10 @@ sources and defaults and to see how each source is doing (last run, error, items
 `sources.yaml` schema offers is editable; the API validates with the crawler's own models, so a saved source is one the
 crawler accepts. Edits are logged with who made them and the values before and after (`source_config_history`).
 "Re-extract now" (like `scrape --force`) also skips the stored selectors, so the LLM reads the page again.
-"Check now" / "Re-extract now" set a flag the crawler picks up on its next tick (every 15 minutes); a source with stored
+The **Events** page lists what is stored: each event once with its copies, or every row, with filters for source, kind,
+state, copies and missing locations. An event's own page shows all stored fields and which row of a group listings show.
+It is read-only and does not show tracking. The "LLM calls" of a run name the provider as it was called at that time.
+"Check now" / "Re-extract now", on the source and in the list of sources, set a flag the crawler picks up on its next tick (every 15 minutes); a source with stored
 items cannot be deleted from the UI (disable it: deleting would cascade to its events and to what users were told).
 
 Sign-in is OIDC (Zitadel, authorization code with PKCE); the browser holds no token, only a signed session cookie.

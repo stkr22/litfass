@@ -1,21 +1,24 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { useOptions, useSetEnabled, useSources } from '../api/hooks';
 import { FALLBACK_OPTIONS, type SourceView } from '../api/types';
-import { Badge, Button, LoadError, Loading, Link, StatusBadge, useToast } from '../components/ui';
+import { RecrawlButton } from '../components/Recrawl';
+import { Badge, Button, LoadError, Loading, Link, PageTitle, StatusBadge, Switch, TableFrame, useToast } from '../components/ui';
 import { absoluteTime, formatInterval, relativeTime } from '../lib/format';
+import { eventsHref } from '../lib/events';
 import { isDirty } from '../lib/form';
 import { go, sourceHref } from '../lib/route';
 import { NO_FILTERS, STATUSES, filterSources, sortSources, summarise, type Filters, type SortKey } from '../lib/sources';
 
-const sel = 'rounded-md border border-line bg-surface px-2 py-1.5 text-sm';
+const sel = 'w-full rounded border border-field bg-surface px-2 h-9';
+const COLUMNS = ['Name', 'Type', 'Last run', 'Last success', 'Items', 'Interval', 'Render / extractor', 'Enabled', 'Crawl'];
 
 /** A count that also filters the table to what it counts. */
 function Stat({ label, value, tone, active, onClick }: { label: string; value: number; tone?: string; active: boolean; onClick: () => void }) {
   return (
     <button type="button" aria-pressed={active} onClick={onClick}
-      className={`min-w-[7rem] flex-1 cursor-pointer rounded-lg border bg-surface px-3 py-2 text-left hover:bg-subtle ${active ? 'border-accent' : 'border-line'}`}>
-      <span className={`block text-xl font-semibold tabular-nums ${value > 0 && tone ? tone : ''}`}>{value}</span>
-      <span className="block text-xs text-dim">{label}</span>
+      className={`flex min-w-[8rem] flex-1 cursor-pointer items-baseline gap-2 border-b-4 px-4 pt-2.5 pb-1.5 text-left hover:bg-subtle ${active ? 'border-b-accent' : 'border-b-transparent'}`}>
+      <span className={`font-poster text-4xl leading-none font-extrabold tabular-nums ${value > 0 && tone ? tone : ''}`}>{value}</span>
+      <span className="text-sm text-dim">{label}</span>
     </button>
   );
 }
@@ -61,13 +64,13 @@ export function SourcesPage() {
     });
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Sources</h1>
+        <PageTitle>Sources</PageTitle>
         <Button variant="primary" onClick={() => go('#/new')}>New source</Button>
       </div>
 
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Summary; choose one to filter the list">
+      <div className="flex flex-wrap divide-x divide-line overflow-hidden rounded border border-line bg-surface" role="group" aria-label="Summary; choose one to filter the list">
         <Stat label="Sources" value={sum.sources} {...stat({})} />
         <Stat label="Failing" value={sum.failing} tone="text-bad" {...stat({ failingOnly: true })} />
         <Stat label="Pending extraction" value={sum.pending} tone="text-info" {...stat({ status: 'pending_extraction' })} />
@@ -76,77 +79,71 @@ export function SourcesPage() {
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs text-dim">Search
+        <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-sm text-dim">Search
           <input type="search" value={filters.q} onChange={(e) => set({ q: e.target.value })} placeholder="Name or URL" className={`${sel} text-fg`} />
         </label>
-        <label className="flex flex-col gap-1 text-xs text-dim">Type
+        <label className="flex flex-col gap-1 text-sm text-dim">Type
           <select value={filters.type} onChange={(e) => set({ type: e.target.value })} className={`${sel} text-fg`}>
             <option value="">All</option>{options.source_types.map((t) => <option key={t}>{t}</option>)}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-xs text-dim">Last run
+        <label className="flex flex-col gap-1 text-sm text-dim">Last run
           <select value={filters.status} onChange={(e) => set({ status: e.target.value })} className={`${sel} text-fg`}>
             <option value="">All</option><option value="never">never run</option>{STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-xs text-dim">State
+        <label className="flex flex-col gap-1 text-sm text-dim">State
           <select value={filters.enabled} onChange={(e) => set({ enabled: e.target.value as Filters['enabled'] })} className={`${sel} text-fg`}>
             <option value="all">All</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option>
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-xs text-dim">Sort by
+        <label className="flex flex-col gap-1 text-sm text-dim">Sort by
           <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className={`${sel} text-fg`}>
             <option value="name">Name</option><option value="last_success">Last success</option>
           </select>
         </label>
-        <label className="flex items-center gap-2 pb-1.5 text-sm">
-          <input type="checkbox" checked={filters.failingOnly} onChange={(e) => set({ failingOnly: e.target.checked })} className="size-4 accent-[var(--accent)]" /> Failing only
+        <label className="flex items-center gap-2 pb-1.5">
+          <input type="checkbox" checked={filters.failingOnly} onChange={(e) => set({ failingOnly: e.target.checked })} className="size-4 accent-[var(--action)]" /> Failing only
         </label>
         {filtered && <Button variant="ghost" onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button>}
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-        <table className="w-full min-w-[60rem] text-left text-sm">
+      <TableFrame>
+        <table className="table">
           <caption className="sr-only">Sources and how their last run went</caption>
-          <thead className="bg-subtle text-xs text-dim">
-            <tr>{['Name', 'Type', 'Enabled', 'Last run', 'Last success', 'Items', 'Interval', 'Render / extractor', 'Flags'].map((h) => <th key={h} scope="col" className="px-3 py-2 font-medium">{h}</th>)}</tr>
-          </thead>
+          <thead><tr>{COLUMNS.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
           <tbody>
             {rows.map((s) => (
-              <tr key={s.name} onClick={(e) => openRow(e, s.name)} className="cursor-pointer border-t border-line align-top hover:bg-subtle">
-                <td className="px-3 py-2"><Link href={sourceHref(s.name)} className="break-all font-medium">{s.name}</Link></td>
-                <td className="px-3 py-2">{s.type}</td>
-                <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                  <button type="button" role="switch" aria-checked={s.enabled} aria-label={`${s.name} enabled`} disabled={setEnabled.isPending} onClick={() => toggle(s)}
-                    className={`relative inline-block h-5 w-9 rounded-full border border-line align-middle ${s.enabled ? 'bg-accent' : 'bg-subtle'}`}>
-                    <span className={`absolute top-0.5 size-3.5 rounded-full bg-surface shadow ${s.enabled ? 'left-[1.1rem]' : 'left-0.5'}`} />
-                  </button>
-                </td>
-                <td className="px-3 py-2">
-                  <StatusBadge status={s.last_run?.status} error={s.last_run?.error} />
-                  {s.last_run?.error && <div className="mt-0.5 max-w-[16rem] truncate text-xs text-bad" title={s.last_run.error}>{s.last_run.error}</div>}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2"><time dateTime={s.last_success_at ?? undefined} title={absoluteTime(s.last_success_at)}>{relativeTime(s.last_success_at)}</time></td>
-                <td className="px-3 py-2 tabular-nums">
-                  {s.item_count}
-                  {s.unlocated_count > 0 && <span className="block text-xs text-dim">{s.unlocated_count} without a location</span>}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2">{s.effective ? formatInterval(s.effective.interval) : '–'}</td>
-                <td className="whitespace-nowrap px-3 py-2">{s.effective ? `${s.effective.render} / ${s.effective.extractor}` : '–'}</td>
-                <td className="px-3 py-2">
-                  <div className="flex flex-wrap gap-1">
-                    {s.run_request && <Badge tone="info" title="The crawler will pick this up on its next tick">run requested: {s.run_request}</Badge>}
-                    {s.problem && <Badge tone="bad" title={s.problem}>invalid config</Badge>}
+              <tr key={s.name} onClick={(e) => openRow(e, s.name)} className="cursor-pointer hover:bg-subtle">
+                <td data-main><Link href={sourceHref(s.name)} className="font-semibold wrap-anywhere sm:whitespace-nowrap">{s.name}</Link></td>
+                <td data-label="Type">{s.type}</td>
+                <td data-label="Last run">
+                  <div className="min-w-0">
+                    <StatusBadge status={s.last_run?.status} error={s.last_run?.error} />
+                    {s.last_run?.error && <div className="mt-0.5 max-w-[15rem] truncate text-sm text-bad" title={s.last_run.error}>{s.last_run.error}</div>}
+                    {s.problem && <div className="mt-1"><Badge tone="bad" title={s.problem}>invalid config</Badge><div className="mt-0.5 max-w-[15rem] truncate text-sm text-bad" title={s.problem}>{s.problem}</div></div>}
                   </div>
-                  {s.problem && <div className="mt-0.5 max-w-[16rem] truncate text-xs text-bad" title={s.problem}>{s.problem}</div>}
                 </td>
+                <td data-label="Last success" className="whitespace-nowrap"><time dateTime={s.last_success_at ?? undefined} title={absoluteTime(s.last_success_at)}>{relativeTime(s.last_success_at)}</time></td>
+                <td data-label="Items" className="tabular-nums">
+                  <div>
+                    <Link href={eventsHref({ source: s.name, view: 'rows' })}>{s.item_count}</Link>
+                    {s.unlocated_count > 0 && <span className="block text-sm whitespace-nowrap"><Link href={eventsHref({ source: s.name, view: 'rows', unlocated: true })} className="text-dim">{s.unlocated_count} without location</Link></span>}
+                  </div>
+                </td>
+                <td data-label="Interval" className="whitespace-nowrap">{s.effective ? formatInterval(s.effective.interval) : '–'}</td>
+                <td data-label="Render / extractor" className="whitespace-nowrap">{s.effective ? `${s.effective.render} / ${s.effective.extractor}` : '–'}</td>
+                <td data-label="Enabled" onClick={(e) => e.stopPropagation()}>
+                  <Switch checked={s.enabled} label={`${s.name} enabled`} disabled={setEnabled.isPending} onChange={() => toggle(s)} />
+                </td>
+                <td data-label="Crawl" onClick={(e) => e.stopPropagation()}><RecrawlButton source={s} /></td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-dim">{all.length ? 'No source matches these filters.' : 'No sources yet.'}</td></tr>}
+            {rows.length === 0 && <tr><td data-main colSpan={COLUMNS.length} className="py-8 text-center text-dim">{all.length ? 'No source matches these filters.' : 'No sources yet. Add one to start crawling.'}</td></tr>}
           </tbody>
         </table>
-      </div>
-      <p className="text-xs text-dim">{rows.length} of {all.length} shown. Refreshes every 30 seconds.{q.isRefetchError && ' The last refresh failed, so this may be out of date.'}</p>
+      </TableFrame>
+      <p className="text-sm text-dim">{rows.length} of {all.length} shown. Refreshes every 30 seconds.{q.isRefetchError && ' The last refresh failed, so this may be out of date.'}</p>
     </div>
   );
 }

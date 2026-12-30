@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useDefaults, useOptions, usePutDefaults } from '../api/hooks';
 import { FALLBACK_OPTIONS } from '../api/types';
-import { Banner, Button, Card, CheckboxField, LoadError, Loading, SelectField, TextField, useToast } from '../components/ui';
+import { Banner, Button, Card, CheckboxField, LoadError, Loading, PageTitle, SelectField, TextField, useToast } from '../components/ui';
 import { mapApiError, fieldError, type MappedErrors } from '../lib/errors';
 import { DEFAULTS_FIELDS, formFromDefaults, isDirty, toDefaultsPayload, validateDefaultsForm, type DefaultsForm } from '../lib/form';
 import { setDirty } from '../lib/route';
@@ -43,7 +43,7 @@ function DefaultsEditor({ initial }: { initial: DefaultsForm }) {
 
   return (
     <form className="max-w-3xl space-y-4" noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <h1 className="text-xl font-semibold">Defaults</h1>
+      <PageTitle>Defaults</PageTitle>
       <Banner tone="info">Every source inherits these values unless it sets its own. Changing them affects all sources that leave the field empty.</Banner>
       {errors.banner && <Banner>{errors.banner}</Banner>}
       <Card title="Inherited values">

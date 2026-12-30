@@ -8,14 +8,25 @@ from typing import Annotated, Any, get_args
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import ValidationError
 from starlette.middleware.sessions import SessionMiddleware
 
 from litfass.admin import repo
 from litfass.admin.auth import AuthError, Oidc
-from litfass.admin.models import HistoryEntry, Me, Options, RunRequest, SourceDetail, SourceView
+from litfass.admin.models import (
+    EventDetail,
+    EventFilters,
+    EventPage,
+    HistoryEntry,
+    Me,
+    Options,
+    RunRequest,
+    SourceDetail,
+    SourceView,
+)
 from litfass.admin.settings import AdminSettings
 from litfass.crawl import store
 from litfass.crawl.config import Defaults, ExtractorName, KindName, Render, Source, SourceType
@@ -257,6 +268,17 @@ def create_admin_app(settings: AdminSettings, pool: Pool | None = None) -> FastA
     @app.get("/api/history")
     async def history(_: Admin, conn: Conn, limit: int = 50) -> list[HistoryEntry]:
         return await repo.history(conn, None, min(max(limit, 1), 200))
+
+    @app.get("/api/events")
+    async def list_events(filters: Annotated[EventFilters, Query()], _: Admin, conn: Conn) -> EventPage:
+        return await repo.list_events(conn, filters)
+
+    @app.get("/api/events/{event_id}")
+    async def get_event(event_id: Annotated[int, PathParam(le=2**63 - 1)], _: Admin, conn: Conn) -> EventDetail:
+        found = await repo.get_event(conn, event_id)
+        if found is None:
+            raise HTTPException(404, f"no event {event_id}")
+        return found
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

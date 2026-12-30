@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './endpoints';
 import type { DefaultsBody, RunMode, SourceBody } from './types';
 
@@ -10,6 +10,11 @@ export const useSource = (name: string) =>
 export const useDefaults = () => useQuery({ queryKey: ['defaults'], queryFn: api.getDefaults });
 export const useHistory = (limit: number) =>
   useQuery({ queryKey: ['history', limit], queryFn: () => api.history(limit) });
+
+/** The rows stay on screen while the next page or filter loads. */
+export const useEvents = (query: string) =>
+  useQuery({ queryKey: ['events', query], queryFn: () => api.listEvents(query), placeholderData: keepPreviousData });
+export const useEvent = (id: number) => useQuery({ queryKey: ['event', id], queryFn: () => api.getEvent(id) });
 
 /** Mutations never write the cache themselves; they invalidate and let the server answer again. */
 function useInvalidate() {
