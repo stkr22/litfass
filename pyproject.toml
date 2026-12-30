@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "litfass"
-version = "0.11.0"
+version = "0.12.0"
 description = "Self-hosted what's-on service: crawls venues, museums and channels, and serves the events to AI agents over MCP."
 authors = [
     { name = "stkr22", email = "stkr22@github.com" }
