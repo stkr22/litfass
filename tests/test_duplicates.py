@@ -1,6 +1,7 @@
 """Rows an upstream lists twice collapse in every listing; an empty dated search explains itself."""
 
 import argparse
+import asyncio
 import json
 from datetime import datetime
 from pathlib import Path
@@ -14,7 +15,7 @@ from psycopg.rows import DictRow
 from litfass import cli, queries
 from litfass.config import Settings
 from litfass.db import Pool
-from litfass.duplicates import regroup
+from litfass.duplicates import GROUPING_LOCK_ID, regroup
 from litfass.ingest import Item, upsert_event, upsert_source
 from litfass.queries import Filters, parse_when
 
@@ -319,3 +320,71 @@ async def test_get_event_knows_what_the_listing_shows(pool: Pool, show: dict[str
     assert "location" not in event  # exact
     copy = await queries.get_event(pool, show["copies"][2], TZ)
     assert copy is not None and "venue" not in copy and "also_listed_as" not in copy
+
+
+async def test_tracking_through_a_new_shown_id(conn: AsyncConnection[DictRow], pool: Pool) -> None:
+    """Of an exhibition only aggregators list, the newest listing is shown: its id changes, the answer must not."""
+    old = [await add_listing(conn, d) for d in (-4, -3, -2)]
+    await regroup(conn, TZ)
+    await queries.track_event(pool, old[2], "dismissed")
+    new = await add_listing(conn, -1)
+    await regroup(conn, TZ)
+
+    async def shown() -> tuple[int, str | None]:
+        [row] = await queries.upcoming(pool, Filters(), 30, TZ)
+        return row["id"], row.get("tracked_status")
+
+    assert await shown() == (new, "dismissed")
+    await queries.track_event(pool, new, "planned", "task-1")
+    assert await shown() == (new, "planned")
+    assert [r["id"] for r in await queries.my_events(pool, None, False, TZ)] == [new]
+    await queries.track_event(pool, old[0], "raised")
+    assert await queries.untrack_event(pool, new) is True
+    assert await shown() == (new, None)
+    assert await queries.untrack_event(pool, new) is False
+
+
+async def test_a_dismissal_lasts_as_long_as_the_exhibition(
+    conn: AsyncConnection[DictRow], pool: Pool, show: dict[str, Any], twins: dict[str, int]
+) -> None:
+    old = show["copies"][0]
+    await conn.execute("UPDATE events SET kind = 'event', starts_at = %s WHERE id = %s", (days(-80), old))
+    await regroup(conn, TZ)
+    await queries.track_event(pool, old, "dismissed")
+    await queries.track_event(pool, twins["lone"], "raised")  # purges what is long over
+    assert old in {r["id"] for r in await queries.my_events(pool, None, False, TZ)}
+    rows = await queries.upcoming(pool, Filters(hide_handled=True, source="Museum"), 30, TZ)
+    assert rows == []
+
+
+async def test_a_borrowed_ticket_link_counts_for_registration(conn: AsyncConnection[DictRow], pool: Pool) -> None:
+    hall = await upsert_source(conn, "Hall", "venue", "https://hall.example")
+    guide = await upsert_source(conn, "City Guide", "aggregator", "https://guide.example")
+    start = days(9)
+    own, _ = await upsert_event(conn, hall, item("a", "Workshop", start))
+    closes = {"tickets_url": "https://t.example/2", "registration_closes_at": days(5)}
+    copy, _ = await upsert_event(conn, guide, item("b", "Workshop", start, **closes))
+    await regroup(conn, TZ)
+    [row] = await queries.upcoming(pool, Filters(registration="open"), 30, TZ)
+    assert (row["id"], row["registration_state"]) == (own, "open")
+    [row] = await queries.registration_deadlines(pool, Filters(), 10, "closing", TZ)
+    assert row["id"] == own and "registration_closes_at" in row
+    event = await queries.get_event(pool, own, TZ)
+    assert event is not None and event["registration_state"] == "open"
+    await queries.track_event(pool, own, "raised")
+    assert await queries.my_events(pool, None, True, TZ) == []  # borrowing is no change of the event
+    assert "changes" not in (await queries.my_events(pool, None, False, TZ))[0]
+    assert copy in row["also_listed_as"]
+
+
+async def test_grouping_waits_for_another_one(
+    conn: AsyncConnection[DictRow], pool: Pool, twins: dict[str, int]
+) -> None:
+    await conn.execute("UPDATE events SET main_id = NULL")
+    async with pool.connection() as other:
+        async with other.transaction():
+            await other.execute("SELECT pg_advisory_xact_lock(%s)", (GROUPING_LOCK_ID,))
+            waiting = asyncio.create_task(regroup(conn, TZ))
+            await asyncio.sleep(0.2)
+            assert not waiting.done()
+        assert await waiting == 2

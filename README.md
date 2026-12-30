@@ -83,8 +83,8 @@ travel time is never estimated.
     may differ by a subtitle; it takes listings of at least 3 different days
   - such listings with each other when no organiser's site has the exhibition; the newest one is shown
 
-  The organiser's own row is preferred. It keeps its dates and status, and takes a missing venue or ticket link from a
-  copy. A search or `source` filter that matches a copy finds it. Set `type: aggregator` for every source that lists other
+  The organiser's own row is preferred. It keeps its dates and status, and takes a missing venue, ticket link or
+  registration dates from a copy. A search or `source` filter that matches a copy finds it. Set `type: aggregator` for every source that lists other
   people's events: without it, the exhibition rules do nothing. After the update to this version, rows are listed
   separately until the crawler has run once
 - `scrape_runs`: one row per scrape with status, items seen and error

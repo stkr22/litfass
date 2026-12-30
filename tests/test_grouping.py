@@ -10,6 +10,7 @@ TZ = ZoneInfo("Europe/Berlin")
 START = datetime(2026, 11, 18, 11, tzinfo=TZ)
 HALL = "Kunsthalle"
 SHORT, LONG = "LICHT", "LICHT. Die neue Sammlung"
+END = datetime(2029, 1, 31, tzinfo=TZ)
 
 
 def nov(day: int, year: int = 2026) -> datetime:
@@ -38,7 +39,7 @@ def groups(*listings: Listing) -> dict[int, int]:
 
 
 def exhibition(id_: int = 1, title: str = SHORT, **kw: Any) -> Listing:
-    return own(id_, title, None, **{"kind": "exhibition", "venue": HALL} | kw)
+    return own(id_, title, None, **{"kind": "exhibition", "venue": HALL, "ends_at": END} | kw)
 
 
 # Rule 1: the same event
@@ -75,7 +76,7 @@ def test_titles_without_letters_are_not_compared() -> None:
 def test_exhibition_joins_with_a_subtitle() -> None:
     first, second, third = daily(LONG)
     rows = (
-        exhibition(ends_at=datetime(2029, 1, 31, tzinfo=TZ)),
+        exhibition(),
         first,
         li(second.id, LONG, second.starts_at, kind="exhibition", venue=HALL),
         third,
@@ -113,6 +114,39 @@ def test_two_own_exhibitions_are_not_joined() -> None:
     assert groups(exhibition(1), exhibition(2, LONG)) == {}
 
 
+def test_an_organisers_exhibition_that_returns_is_new() -> None:
+    this, following = exhibition(1, ends_at=nov(30)), exhibition(2, ends_at=nov(30, 2027))
+    assert groups(this, following) == {}
+    assert groups(this, following, *daily(LONG)) == {10: 1, 11: 1, 12: 1}
+    assert groups(this, following, *daily(LONG), *daily(LONG, first_id=20, year=2027)) == {
+        10: 1,
+        11: 1,
+        12: 1,
+        20: 2,
+        21: 2,
+        22: 2,
+    }
+    undated = li(30, LONG, None)  # either year's
+    assert groups(this, following, *daily(LONG), undated) == {10: 1, 11: 1, 12: 1}
+
+
+def test_a_listing_joins_the_exhibition_with_the_closest_title() -> None:
+    assert groups(exhibition(1), exhibition(2, LONG), *daily(LONG)) == {10: 2, 11: 2, 12: 2}
+    assert groups(exhibition(1, "Collection One"), exhibition(2, "Collection Two"), *daily("Collection")) == {}
+
+
+def test_an_exhibition_without_a_venue_does_not_join_two_venues() -> None:
+    a, b = daily(LONG, venue="A"), daily(LONG, first_id=20, venue="B")
+    assert groups(exhibition(venue=None), *a, *b) == {}
+    assert groups(exhibition(venue=None), *a) == {10: 1, 11: 1, 12: 1}
+
+
+def test_rules_do_not_add_up_to_two_venues() -> None:
+    event = own(1, SHORT, nov(18), venue="A")
+    joined = groups(event, exhibition(2, venue="B"), *daily(SHORT))
+    assert joined == {10: 1, 11: 2, 12: 2}  # the listing of the event's day stays with the event
+
+
 # Rule 3: an exhibition only the aggregator lists
 
 
@@ -134,10 +168,24 @@ def test_next_years_exhibition_is_new() -> None:
     this = daily("Winter Garden", kind="exhibition")
     following = daily("Winter Garden", first_id=20, year=2027, kind="exhibition")
     undated = li(30, "Winter Garden", None, kind="exhibition")
-    assert groups(*this, *following, undated) == {10: 12, 11: 12, 20: 22, 21: 22, 30: 22}
+    assert groups(*this, undated) == {10: 12, 11: 12, 30: 12}
+    # it could be either year's: a dismissal of the first must not travel to the second with it
+    assert groups(*this, *following, undated) == {10: 12, 11: 12, 20: 22, 21: 22}
 
 
 # Which row is shown
+
+
+def test_an_exhibition_is_not_represented_by_an_event() -> None:
+    """An event ends the same day, and would take the running exhibition with it."""
+    listings = daily("Dialogue", kind="exhibition")
+    assert groups(*listings, li(1, "Dialogue", nov(18), source_id=3, has_tickets=True)) == {1: 12, 10: 12, 11: 12}
+    assert groups(*listings, own(1, "Dialogue", nov(18))) == {1: 12, 10: 12, 11: 12}
+    assert groups(li(10, "Opening", kind="exhibition"), own(1, "Opening")) == {10: 1}  # one day: it is the event
+
+
+def test_a_row_without_dates_does_not_hide_dated_ones() -> None:
+    assert groups(exhibition(ends_at=None), *daily(LONG, kind="exhibition")) == {1: 12, 10: 12, 11: 12}
 
 
 def test_which_row_is_shown() -> None:
