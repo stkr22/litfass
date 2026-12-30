@@ -360,6 +360,8 @@ export interface components {
             source: string;
             /** Source Type */
             source_type: string;
+            /** Source Configured */
+            source_configured: boolean;
             /** Venue */
             venue: string | null;
             /** City */
@@ -421,6 +423,8 @@ export interface components {
             total: number;
             /** Items */
             items: components["schemas"]["EventRow"][];
+            /** Sources */
+            sources: string[];
         };
         /**
          * EventRow
@@ -439,6 +443,8 @@ export interface components {
             source: string;
             /** Source Type */
             source_type: string;
+            /** Source Configured */
+            source_configured: boolean;
             /** Venue */
             venue: string | null;
             /** City */
@@ -489,6 +495,8 @@ export interface components {
             source: string;
             /** Source Type */
             source_type: string;
+            /** Source Configured */
+            source_configured: boolean;
             /** Venue */
             venue: string | null;
             /** City */

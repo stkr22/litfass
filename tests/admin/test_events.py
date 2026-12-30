@@ -157,3 +157,17 @@ async def test_one_event_with_everything_stored(api: httpx.AsyncClient, ids: Ids
     assert (await api.get(f"/api/events/{ids['gig']}")).json()["group"] == []
     assert (await api.get("/api/events/99999999")).status_code == 404
     assert (await api.get("/api/events/99999999999999999999")).status_code in {404, 422}
+
+
+async def test_an_imported_source_is_listed_but_has_no_page(
+    api: httpx.AsyncClient, ids: Ids, conn: AsyncConnection[DictRow]
+) -> None:
+    await conn.execute("INSERT INTO sources (name, type, url) VALUES ('by-hand', 'feed', 'https://hand.example')")
+    await conn.execute(
+        "INSERT INTO events (source_id, title, kind, dedupe_key) SELECT id, 'Import', 'event', 'i' FROM sources "
+        "WHERE name = 'by-hand'"
+    )
+    page = (await api.get("/api/events", params={"source": "by-hand"})).json()
+    assert page["sources"] == ["by-hand", "guide", "museum"]  # all there are, whatever the filter
+    assert [i["source_configured"] for i in page["items"]] == [False]
+    assert (await api.get(f"/api/events/{ids['show']}")).json()["source_configured"] is True

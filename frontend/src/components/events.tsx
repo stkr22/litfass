@@ -1,6 +1,7 @@
 import type { EventSummary } from '../api/types';
 import { eventWhen } from '../lib/events';
-import { Badge, type Tone } from './ui';
+import { sourceHref } from '../lib/route';
+import { Badge, Link, type Tone } from './ui';
 
 export const eventHref = (id: number): string => `#/events/${id}`;
 
@@ -18,6 +19,10 @@ export function EventState({ event }: { event: EventSummary }) {
     </span>
   );
 }
+
+/** The source of a row; one that was only imported has no page to link to. */
+export const SourceName = ({ event }: { event: EventSummary }) =>
+  event.source_configured ? <Link href={sourceHref(event.source)}>{event.source}</Link> : <span title="Imported; not a source the crawler reads">{event.source}</span>;
 
 export const When = ({ event }: { event: EventSummary }) => <span className={event.starts_at || event.ends_at ? '' : 'text-dim'}>{eventWhen(event)}</span>;
 

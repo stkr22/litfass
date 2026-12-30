@@ -29,7 +29,7 @@ export function ReextractDialog({ name, open, onCancel, onConfirm }: { name: str
 }
 
 /** Why a run cannot be asked for now, or null. */
-function blocked(s: SourceView): string | null {
+export function blocked(s: SourceView): string | null {
   if (s.run_request) return `${s.run_request === 'full' ? 'A re-extraction' : 'A check'} is requested; ${TICK}`;
   if (!s.enabled) return 'Enable the source first.';
   if (s.problem) return 'The crawler skips a source whose configuration is invalid.';
@@ -54,7 +54,14 @@ export function RecrawlButton({ source }: { source: SourceView }) {
       top: below ? `${at.bottom + 4}px` : 'auto', bottom: below ? 'auto' : `${window.innerHeight - at.top + 4}px`,
       left: `${Math.max(8, at.right - 256)}px`, right: 'auto',
     });
-    window.addEventListener('scroll', () => menu.current?.hidePopover(), { once: true, capture: true });
+    // It does not move along, so it closes once the button does; a scroll that was just ending is no reason to.
+    const onScroll = () => {
+      const now = more.current?.getBoundingClientRect();
+      if (now && Math.abs(now.top - at.top) < 4 && Math.abs(now.left - at.left) < 4) return;
+      window.removeEventListener('scroll', onScroll, true);
+      if (menu.current?.matches(':popover-open')) menu.current.hidePopover();
+    };
+    window.addEventListener('scroll', onScroll, true);
   };
   return (
     <span className="inline-flex" title={why ?? undefined}>

@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useState } from 'react';
-import { useEvents, useOptions, useSources } from '../api/hooks';
+import { useEvents, useOptions } from '../api/hooks';
 import { FALLBACK_OPTIONS, type EventRow, type EventSummary } from '../api/types';
-import { EventState, When, Where, eventHref } from '../components/events';
+import { EventState, SourceName, When, Where, eventHref } from '../components/events';
 import { Badge, Button, Link, LoadError, Loading, PageTitle, TableFrame } from '../components/ui';
 import { EVENT_STATES, NO_EVENT_FILTERS, PAGE_SIZE, eventsHref, eventsQuery, parseEventFilters, type EventFilters } from '../lib/events';
 import { isDirty } from '../lib/form';
 import { absoluteTime, relativeTime } from '../lib/format';
-import { replaceHash, sourceHref, useHash } from '../lib/route';
+import { replaceHash, useHash } from '../lib/route';
 
 const sel = 'w-full rounded border border-field bg-surface px-2 h-9 text-fg';
 const COLUMNS = ['Title', 'When', 'Where', 'Source', 'State', 'First seen'];
@@ -41,7 +41,7 @@ function Cells({ event, children }: { event: EventSummary; children?: React.Reac
       </td>
       <td data-label="When" className="min-w-[11rem]"><When event={event} /></td>
       <td data-label="Where" className="min-w-[9rem]"><Where event={event} /></td>
-      <td data-label="Source"><Link href={sourceHref(event.source)} className="sm:whitespace-nowrap">{event.source}</Link></td>
+      <td data-label="Source" className="sm:whitespace-nowrap"><SourceName event={event} /></td>
       <td data-label="State"><EventState event={event} /></td>
       <td data-label="First seen" className="whitespace-nowrap"><time dateTime={event.first_seen} title={absoluteTime(event.first_seen)}>{relativeTime(event.first_seen)}</time></td>
     </>
@@ -76,7 +76,8 @@ export function EventsPage() {
   const f = parseEventFilters(hash);
   const q = useEvents(eventsQuery(f));
   const kinds = (useOptions().data ?? FALLBACK_OPTIONS).kinds;
-  const sources = useSources().data?.map((s) => s.name) ?? [];
+  const sources = q.data?.sources ?? [];
+  const [cleared, setCleared] = useState(0);
   useEffect(() => { lastList = eventsHref(parseEventFilters(hash)); }, [hash]);
 
   /** Any other filter starts over at the first page. */
@@ -103,7 +104,7 @@ export function EventsPage() {
 
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex min-w-[14rem] flex-1 flex-col gap-1 text-sm text-dim">Search
-          <Search value={f.q} onChange={(v) => set({ q: v })} />
+          <Search key={cleared} value={f.q} onChange={(v) => set({ q: v })} />
         </label>
         <label className="flex flex-col gap-1 text-sm text-dim">Source
           <select value={f.source} onChange={(e) => set({ source: e.target.value })} className={sel}>
@@ -133,7 +134,7 @@ export function EventsPage() {
             <input type="checkbox" checked={f.unlocated} onChange={(e) => set({ unlocated: e.target.checked })} className="size-4 accent-[var(--action)]" /> Current, no location
           </label>
         </div>
-        {filtered && <Button variant="ghost" onClick={() => replaceHash(eventsHref({ view: f.view, sort: f.sort }))}>Clear filters</Button>}
+        {filtered && <Button variant="ghost" onClick={() => { setCleared(cleared + 1); replaceHash(eventsHref({ view: f.view, sort: f.sort })); }}>Clear filters</Button>}
       </div>
 
       {q.isPending ? <Loading what="events" /> : q.isError ? <LoadError error={q.error} onRetry={() => void q.refetch()} /> : (
@@ -156,7 +157,7 @@ export function EventsPage() {
             </TableFrame>
           </div>
           <nav aria-label="Pages" className="flex flex-wrap items-center justify-between gap-3 text-dim">
-            <span role="status">{q.data.items.length > 0 && `${first} to ${first + q.data.items.length - 1} of ${total}`}</span>
+            <span role="status">{q.data.items.length > 0 && !q.isPlaceholderData && `${first} to ${first + q.data.items.length - 1} of ${total}`}</span>
             {pages > 1 && (
               <span className="flex items-center gap-4">
                 {f.page > 1 && <Link href={eventsHref({ ...f, page: f.page - 1 })}>Previous</Link>}

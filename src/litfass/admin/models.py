@@ -136,6 +136,8 @@ class EventSummary(BaseModel):
     kind: str
     source: str
     source_type: str
+    source_configured: bool
+    """False for a source that only ``litfass import`` knows: it has no page of its own in the admin app."""
     venue: str | None
     city: str | None
     precision: str | None
@@ -163,6 +165,8 @@ class EventPage(BaseModel):
 
     total: int
     items: list[EventRow]
+    sources: list[str]
+    """All sources that can be filtered by, also the imported ones."""
 
 
 class VenueView(BaseModel):

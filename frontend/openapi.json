@@ -926,6 +926,10 @@
             "type": "string",
             "title": "Source Type"
           },
+          "source_configured": {
+            "type": "boolean",
+            "title": "Source Configured"
+          },
           "venue": {
             "anyOf": [
               {
@@ -1140,6 +1144,7 @@
           "kind",
           "source",
           "source_type",
+          "source_configured",
           "venue",
           "city",
           "precision",
@@ -1179,12 +1184,20 @@
             },
             "type": "array",
             "title": "Items"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
           }
         },
         "type": "object",
         "required": [
           "total",
-          "items"
+          "items",
+          "sources"
         ],
         "title": "EventPage",
         "description": "One page of events and how many there are in all."
@@ -1221,6 +1234,10 @@
           "source_type": {
             "type": "string",
             "title": "Source Type"
+          },
+          "source_configured": {
+            "type": "boolean",
+            "title": "Source Configured"
           },
           "venue": {
             "anyOf": [
@@ -1339,6 +1356,7 @@
           "kind",
           "source",
           "source_type",
+          "source_configured",
           "venue",
           "city",
           "precision",
@@ -1388,6 +1406,10 @@
           "source_type": {
             "type": "string",
             "title": "Source Type"
+          },
+          "source_configured": {
+            "type": "boolean",
+            "title": "Source Configured"
           },
           "venue": {
             "anyOf": [
@@ -1499,6 +1521,7 @@
           "kind",
           "source",
           "source_type",
+          "source_configured",
           "venue",
           "city",
           "precision",

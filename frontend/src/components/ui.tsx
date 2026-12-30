@@ -2,7 +2,7 @@ import {
   createContext, useCallback, useContext, useEffect, useId, useRef, useState,
   type ButtonHTMLAttributes, type MouseEvent, type ReactNode,
 } from 'react';
-import { go, isDirtyNow } from '../lib/route';
+import { go } from '../lib/route';
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -25,10 +25,10 @@ export function Button({ variant = 'secondary', className, type = 'button', ...r
   );
 }
 
-/** An anchor to a hash route that asks before discarding unsaved edits. */
+/** An anchor to a hash route that opens at its top and asks before discarding unsaved edits. */
 export function Link({ href, children, className, plain }: { href: string; children: ReactNode; className?: string; plain?: boolean }) {
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (isDirtyNow() && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+    if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
       e.preventDefault();
       go(href);
     }
@@ -239,7 +239,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel
   }, [open]);
   return (
     <dialog ref={ref} aria-labelledby={titleId} onCancel={(e) => { e.preventDefault(); onCancel(); }}
-      className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded border border-line bg-surface p-5 shadow-xl">
+      className="m-auto cursor-auto text-left whitespace-normal w-[min(32rem,calc(100vw-2rem))] rounded border border-line bg-surface p-5 shadow-xl">
       <h2 id={titleId} className="font-poster text-2xl leading-tight font-bold">{title}</h2>
       <div className="mt-2 space-y-2 text-sm">{children}</div>
       <div className="mt-4 flex flex-wrap justify-end gap-2">

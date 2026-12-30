@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react';
 import { useEvent } from '../api/hooks';
 import type { EventDetail } from '../api/types';
-import { EventState, When, Where, eventHref } from '../components/events';
+import { EventState, SourceName, When, Where, eventHref } from '../components/events';
 import { Badge, Card, Link, LoadError, Loading, PageTitle, TableFrame } from '../components/ui';
 import { safeUrl } from '../lib/events';
 import { absoluteTime, relativeTime } from '../lib/format';
-import { sourceHref } from '../lib/route';
 import { lastEventsHref } from './EventsPage';
 
 export function EventPage({ id }: { id: number }) {
@@ -62,7 +61,7 @@ function Detail({ event: e }: { event: EventDetail }) {
                     </td>
                     <td data-label="When"><When event={g} /></td>
                     <td data-label="Where"><Where event={g} /></td>
-                    <td data-label="Source"><Link href={sourceHref(g.source)}>{g.source}</Link></td>
+                    <td data-label="Source"><SourceName event={g} /></td>
                     <td data-label="Last seen" className="whitespace-nowrap"><time dateTime={g.last_seen} title={absoluteTime(g.last_seen)}>{relativeTime(g.last_seen)}</time></td>
                   </tr>
                 ))}
@@ -72,7 +71,7 @@ function Detail({ event: e }: { event: EventDetail }) {
         </section>
       )}
 
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
         <Card title="Event">
           <Facts rows={[
             ['When', <When event={e} />],
@@ -99,7 +98,7 @@ function Detail({ event: e }: { event: EventDetail }) {
         </Card>
         <Card title="Crawl">
           <Facts rows={[
-            ['Source', <><Link href={sourceHref(e.source)}>{e.source}</Link> <span className="text-dim">({e.source_type})</span></>],
+            ['Source', <><SourceName event={e} /> <span className="text-dim">({e.source_type})</span></>],
             ['First seen', <Time iso={e.first_seen} />], ['Last seen', <Time iso={e.last_seen} />],
             ['Key', <span className="break-all">{e.dedupe_key}</span>],
             ['Embedding', e.embedding_model ?? 'None yet, so semantic search does not find it'],

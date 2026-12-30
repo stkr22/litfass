@@ -95,7 +95,8 @@ async def history(conn: AsyncConnection[Any], name: str | None = None, limit: in
 
 
 _EVENT_COLUMNS = """
-    e.id, e.main_id, e.title, e.kind, s.name AS source, s.type AS source_type, v.name AS venue,
+    e.id, e.main_id, e.title, e.kind, s.name AS source, s.type AS source_type,
+    s.config <> '{}'::jsonb AS source_configured, v.name AS venue,
     coalesce(e.city, v.city) AS city, v.precision, e.starts_at, e.ends_at,
     coalesce(s.config ->> 'timezone', (SELECT config ->> 'timezone' FROM crawler_defaults), %(tz)s) AS timezone,
     e.lifecycle, e.is_stale, e.status, e.url, e.first_seen, e.last_seen
@@ -162,7 +163,9 @@ async def list_events(conn: AsyncConnection[Any], f: EventFilters) -> EventPage:
     )
     for c in await cur.fetchall():
         copies[c["main_id"]].append(EventSummary.model_validate(c))
-    return EventPage(total=total, items=[EventRow(**r, copies=copies[r["id"]]) for r in rows])
+    cur = await conn.execute("SELECT name FROM sources ORDER BY name")
+    sources = [r["name"] for r in await cur.fetchall()]
+    return EventPage(total=total, items=[EventRow(**r, copies=copies[r["id"]]) for r in rows], sources=sources)
 
 
 async def get_event(conn: AsyncConnection[Any], event_id: int) -> EventDetail | None:

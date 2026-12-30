@@ -115,7 +115,7 @@ export function SourcesPage() {
           <tbody>
             {rows.map((s) => (
               <tr key={s.name} onClick={(e) => openRow(e, s.name)} className="cursor-pointer hover:bg-subtle">
-                <td data-main><Link href={sourceHref(s.name)} className="font-semibold sm:whitespace-nowrap">{s.name}</Link></td>
+                <td data-main><Link href={sourceHref(s.name)} className="font-semibold wrap-anywhere sm:whitespace-nowrap">{s.name}</Link></td>
                 <td data-label="Type">{s.type}</td>
                 <td data-label="Last run">
                   <div className="min-w-0">

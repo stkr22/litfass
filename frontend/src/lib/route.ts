@@ -77,7 +77,6 @@ export function setDirty(v: boolean): void {
     emit();
   }
 }
-export const isDirtyNow = (): boolean => dirty;
 
 /** Navigate, but ask first when a form has unsaved edits. */
 export function go(href: string): void {
@@ -86,6 +85,7 @@ export function go(href: string): void {
     emit();
   } else {
     window.location.hash = href;
+    window.scrollTo(0, 0);
   }
 }
 
@@ -99,6 +99,7 @@ export function navigateNow(href: string): void {
   dirty = false;
   pending = null;
   window.location.hash = href;
+  window.scrollTo(0, 0);
   emit();
 }
 

@@ -3,7 +3,7 @@ import { ApiError } from '../api/client';
 import { useCreateSource, useDefaults, useDeleteSource, useOptions, useSetEnabled, useSource, useUpdateSource } from '../api/hooks';
 import { FALLBACK_OPTIONS, type SourceDetail } from '../api/types';
 import { HistoryList } from '../components/History';
-import { ReextractDialog, useRequestRun } from '../components/Recrawl';
+import { ReextractDialog, blocked, useRequestRun } from '../components/Recrawl';
 import { SourceFields, type Inherited } from '../components/SourceFields';
 import { Badge, Banner, Button, Card, ConfirmDialog, Link, LoadError, Loading, PageTitle, StatusBadge, TableFrame, useToast } from '../components/ui';
 import { eventsHref } from '../lib/events';
@@ -157,6 +157,8 @@ function Header({ source }: { source: SourceDetail }) {
   const setEnabled = useSetEnabled();
   const run = useRequestRun(source.name);
   const del = useDeleteSource();
+  // A requested check can still become a re-extraction.
+  const upgrade = source.run_request === 'due' ? { ...source, run_request: null } : source;
   const [confirm, setConfirm] = useState<'delete' | 'full' | null>(null);
   const fail = (err: unknown) => toast('bad', err instanceof Error ? err.message : 'failed');
 
@@ -165,7 +167,7 @@ function Header({ source }: { source: SourceDetail }) {
       <div>
         <p className="text-sm"><Link href="#/">Sources</Link> / {source.name}</p>
         <div className="mt-2 mb-2 flex flex-wrap items-center gap-2">
-          <PageTitle className="mr-2 break-words">{source.name}</PageTitle>
+          <PageTitle className="mr-2 min-w-0 wrap-anywhere">{source.name}</PageTitle>
           <Badge>{source.type}</Badge>
           <Badge tone={source.enabled ? 'ok' : 'neutral'}>{source.enabled ? 'enabled' : 'disabled'}</Badge>
           <StatusBadge status={source.last_run?.status} error={source.last_run?.error} />
@@ -181,8 +183,8 @@ function Header({ source }: { source: SourceDetail }) {
         <Button disabled={setEnabled.isPending} onClick={() => setEnabled.mutate({ name: source.name, enabled: !source.enabled }, { onSuccess: () => toast('ok', source.enabled ? 'Disabled.' : 'Enabled.'), onError: fail })}>
           {source.enabled ? 'Disable' : 'Enable'}
         </Button>
-        <Button disabled={run.isPending || !source.enabled || source.run_request !== null} onClick={() => run.request('due')}>Check now</Button>
-        <Button disabled={run.isPending || !source.enabled || source.run_request === 'full'} onClick={() => setConfirm('full')}>Re-extract now</Button>
+        <Button title={blocked(source) ?? undefined} disabled={run.isPending || blocked(source) !== null} onClick={() => run.request('due')}>Check now</Button>
+        <Button title={blocked(upgrade) ?? undefined} disabled={run.isPending || blocked(upgrade) !== null} onClick={() => setConfirm('full')}>Re-extract now</Button>
         <Button variant="danger" onClick={() => setConfirm('delete')}>Delete</Button>
       </div>
       <p className="text-sm text-dim">Check now reads the page without waiting for the interval; an unchanged page is not extracted again. Requests are picked up on the crawler&apos;s next 15-minute tick, not instantly.</p>
