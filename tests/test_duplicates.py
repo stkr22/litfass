@@ -310,3 +310,12 @@ async def test_an_ended_exhibition_does_not_come_back(
 async def test_my_events_keeps_a_tracked_copy(pool: Pool, show: dict[str, Any]) -> None:
     await queries.track_event(pool, show["copies"][1], "planned")
     assert [r["id"] for r in await queries.my_events(pool, None, False, TZ)] == [show["copies"][1]]
+
+
+async def test_get_event_knows_what_the_listing_shows(pool: Pool, show: dict[str, Any]) -> None:
+    event = await queries.get_event(pool, show["own"], TZ)
+    assert event is not None and event["also_listed_as"] == show["copies"]
+    assert (event["venue"], event["city"], event["tickets_url"]) == ("Kunsthalle", "Berlin", "https://t.example/1")
+    assert "location" not in event  # exact
+    copy = await queries.get_event(pool, show["copies"][2], TZ)
+    assert copy is not None and "venue" not in copy and "also_listed_as" not in copy

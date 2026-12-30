@@ -76,6 +76,17 @@ travel time is never estimated.
   and move `last_seen`. A stored embedding survives an upsert that leaves title, summary and raw_text
   unchanged; otherwise it is cleared, and `backfill-embeddings` re-embeds the row. `raw_text` holds the
   cleaned page text (never HTML), capped at 20 000 characters.
+- `events.main_id`: on a copy of an event that is stored more than once, the row that listings show for it. All groups are
+  recomputed after each crawl and import; no row is deleted. Grouped are
+  - rows with the same title and start whose venue has the same name or is missing on one side
+  - an aggregator's listings of an exhibition, one per day, with that exhibition on the organiser's own site. The titles
+    may differ by a subtitle; it takes listings of at least 3 different days
+  - such listings with each other when no organiser's site has the exhibition; the newest one is shown
+
+  The organiser's own row is preferred. It keeps its dates and status, and takes a missing venue or ticket link from a
+  copy. A search or `source` filter that matches a copy finds it. Set `type: aggregator` for every source that lists other
+  people's events: without it, the exhibition rules do nothing. After the update to this version, rows are listed
+  separately until the crawler has run once
 - `scrape_runs`: one row per scrape with status, items seen and error
 
 The generated `search` column combines `to_tsvector('german', …)` and `to_tsvector('english', …)`
@@ -203,7 +214,7 @@ is usually on an event's own page, not on the listing the crawler reads, so expe
 
 **Tracking.** `event_user_state` holds, per event, what the agent told the user: `raised`, `dismissed` or `planned` (with an opaque
 `task_ref` into the task manager), plus a snapshot of the title, start, registration window and status at that moment.
-Every listing shows `tracked_status`; `hide_handled=true` leaves dismissed and planned events out, also when the source lists them twice (off by default, so a
+Every listing shows `tracked_status`; `hide_handled=true` leaves dismissed and planned events out, also when they are stored more than once (off by default, so a
 search for a title still finds it). `my_events(changed=true)` compares the snapshot with the crawler's current data, which is
 how a moved date or a newly found registration window reaches the agent. A postponed event that has no stable id or
 URL becomes a new row at the source; the old one goes `is_stale`. It is deliberately **not** a place for notes, reminders,

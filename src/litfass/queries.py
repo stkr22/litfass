@@ -518,21 +518,20 @@ async def ending_soon(pool: Pool, filters: Filters, days: int, tz: ZoneInfo, lim
 
 
 async def get_event(pool: Pool, event_id: int, tz: ZoneInfo) -> dict[str, Any] | None:
-    """One item with its full text, venue and source."""
-    sql = """
-        SELECT l.id, l.title, l.kind, l.starts_at, l.ends_at, coalesce(l.city, v.town) AS city, l.url,
+    """One item with its full text, venue and source, and what a listing adds from its copies."""
+    sql = f"""
+        SELECT l.id, l.title, l.kind, l.starts_at, l.ends_at, coalesce({_CITY}, v.town) AS city, l.url,
                nullif(l.status, 'scheduled') AS status, l.lifecycle, l.is_stale, l.first_seen, l.last_seen,
                l.summary, l.raw_text,
-               l.registration_state, l.registration_opens_at, l.registration_closes_at, l.tickets_url,
-               u.status AS tracked_status, u.task_ref,
+               l.registration_state, l.registration_opens_at, l.registration_closes_at,
+               coalesce(l.tickets_url, g.tickets_url) AS tickets_url,
+               u.status AS tracked_status, u.task_ref, g.ids AS dup_ids,
+               least(u.status, g.tracked_status) AS dup_tracked_status,
                v.name AS venue, v.address AS venue_address, v.city AS venue_city, v.lat AS venue_lat,
                v.lon AS venue_lon,
                CASE v.precision WHEN 'exact' THEN NULL WHEN 'town' THEN 'town_only' ELSE 'unknown' END AS location,
                s.name AS source, s.type AS source_type, s.url AS source_url
-        FROM event_lifecycle l
-        JOIN sources s ON s.id = l.source_id
-        LEFT JOIN venues v ON v.id = l.venue_id
-        LEFT JOIN event_user_state u ON u.event_id = l.id AND u.owner = 'default'
+        {_LIST_FROM}
         WHERE l.id = %(id)s
     """
     rows = await _fetch(pool, sql, {"id": event_id})
